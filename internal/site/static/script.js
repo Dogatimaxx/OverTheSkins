@@ -415,7 +415,7 @@
       if (p.kind === "layers") { for (const l of LAYERS) if (sp.get(l) === "0") state.p[l] = "0"; }
       else if (sp.has(p.name)) state.p[p.name] = sp.get(p.name);
     }
-    state.priority = (sp.get("priority") || "").replace(/[^1-4]/g, "").slice(0, 4);
+    state.priority = (sp.get("priority") || "").replace(/[^1-7]/g, "").slice(0, 7);
     state.default404 = sp.get("default") === "404";
     return true;
   }
@@ -427,7 +427,7 @@
     typeSel.append(...TYPES.map(t => h("option", { value: t.id, text: `${t.name} (${t.id})` })), h("option", { value: "3d", text: "3D viewer (3d)" }));
     typeSel.addEventListener("change", () => { state.type = typeSel.value; state.p = {}; renderControls(); update(); });
     userIn.addEventListener("input", () => { state.user = userIn.value.trim(); update(); });
-    prioIn.addEventListener("input", () => { prioIn.value = prioIn.value.replace(/[^1-4]/g, ""); state.priority = prioIn.value; update(); });
+    prioIn.addEventListener("input", () => { prioIn.value = prioIn.value.replace(/[^1-7]/g, ""); state.priority = prioIn.value; update(); });
     form.elements.default404.addEventListener("change", e => { state.default404 = e.target.checked; update(); });
     $("#reset").addEventListener("click", () => {
       Object.assign(state, { type: "bust", user: player, priority: "", default404: false, p: {} });
