@@ -19,6 +19,7 @@ func init() {
 // ---- shared 16x32 composition ----
 
 func compose(s *skin.Skin, slim, back bool, o skintype.Layers) *image.NRGBA {
+	s = s.Base()
 	c := imgutil.New(16, 32)
 	b := s.Image.Bounds()
 	legacy := s.Legacy()
@@ -197,6 +198,7 @@ func shade(c color.NRGBA, f float64) color.NRGBA {
 }
 
 func renderDrops(s *skin.Skin, size int, slim bool, opt skintype.Layers, back bool) *image.NRGBA {
+	s = s.Base()
 	legacy := s.Legacy()
 	g := make([]color.NRGBA, dropsW*dropsH)
 	px := func(x, y int) color.NRGBA { return s.Image.NRGBAAt(x, y) }

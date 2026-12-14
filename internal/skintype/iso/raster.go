@@ -26,26 +26,32 @@ type part struct {
 	mask bool
 }
 
-type texture [atlas * atlas * 4]byte
+// texture is the skin resampled into a square (64*K)^2 buffer so the 64-unit atlas
+// coordinates also address HD skins; rows below a legacy skin's height stay transparent.
+type texture struct {
+	n   int
+	pix []byte
+}
 
 func newTexture(s *skin.Skin) *texture {
-	var t texture
+	n := 64 * s.K
+	t := &texture{n: n, pix: make([]byte, n*n*4)}
 	b := s.Image.Bounds()
-	for y := 0; y < min(b.Dy(), atlas); y++ {
-		for x := 0; x < min(b.Dx(), atlas); x++ {
+	for y := 0; y < min(b.Dy(), n); y++ {
+		for x := 0; x < min(b.Dx(), n); x++ {
 			p := s.Image.NRGBAAt(x, y)
-			i := (y*atlas + x) * 4
-			t[i], t[i+1], t[i+2], t[i+3] = p.R, p.G, p.B, p.A
+			i := (y*n + x) * 4
+			t.pix[i], t.pix[i+1], t.pix[i+2], t.pix[i+3] = p.R, p.G, p.B, p.A
 		}
 	}
-	return &t
+	return t
 }
 
 func (t *texture) sample(u, v float64) (r, g, b, a byte) {
-	x := clampInt(int(math.Floor(u*atlas)), 0, atlas-1)
-	y := clampInt(int(math.Floor(v*atlas)), 0, atlas-1)
-	i := (y*atlas + x) * 4
-	return t[i], t[i+1], t[i+2], t[i+3]
+	x := clampInt(int(math.Floor(u*float64(t.n))), 0, t.n-1)
+	y := clampInt(int(math.Floor(v*float64(t.n))), 0, t.n-1)
+	i := (y*t.n + x) * 4
+	return t.pix[i], t.pix[i+1], t.pix[i+2], t.pix[i+3]
 }
 
 func clampInt(v, lo, hi int) int { return max(lo, min(hi, v)) }

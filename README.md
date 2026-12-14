@@ -35,6 +35,8 @@ Query parameters:
 - `priority=213`: provider order by digit (1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix, 5 Drasl, 6 Blessing Skin, 7 LittleSkin); unlisted providers follow as fallbacks.
 - `default=404`: 404 for unknown players instead of the bundled Steve skin.
 
+HD skins (128x128, 256x256, ... up to 512x512, as served by LittleSkin and Blessing Skin) are rendered at full detail by avatar, bust, body and the 3D/iso types; pfp, mini and drops are pixel-art styles and sample them down to 64x64. `skin` and `download` return the original texture.
+
 Responses carry `Cache-Control` and `ETag` (304 on match). Limits: 120 requests/min per IP (429), render queue overflow returns 503.
 
 ## Configuration
