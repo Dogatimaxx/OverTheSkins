@@ -29,7 +29,30 @@ func New(name string, timeout time.Duration, userAgent string) *Client {
 	if userAgent == "" {
 		userAgent = UserAgent
 	}
-	return &Client{name: name, http: &http.Client{Timeout: timeout}, ua: userAgent}
+	return &Client{name: name, http: &http.Client{Timeout: timeout, Transport: transport}, ua: userAgent}
+}
+
+// transport is shared by all providers. The default keeps only 2 idle connections per host,
+// so bursts of lookups to one source re-dial and redo TLS handshakes over and over.
+var transport = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxIdleConns = 512
+	t.MaxIdleConnsPerHost = 64
+	t.IdleConnTimeout = 90 * time.Second
+	t.ForceAttemptHTTP2 = true
+	return t
+}()
+
+// pause waits d, returning early (false) when ctx ends.
+func pause(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 func (c *Client) allowed() bool {
@@ -74,7 +97,9 @@ func (c *Client) Get(ctx context.Context, url string) (*http.Response, error) {
 				return nil, ctx.Err()
 			}
 			lastErr = unavailable(c.name, err.Error())
-			time.Sleep(200 * time.Millisecond)
+			if !pause(ctx, 200*time.Millisecond) {
+				return nil, ctx.Err()
+			}
 			continue
 		}
 		switch {
@@ -85,7 +110,9 @@ func (c *Client) Get(ctx context.Context, url string) (*http.Response, error) {
 		case resp.StatusCode >= 500:
 			resp.Body.Close()
 			lastErr = unavailable(c.name, fmt.Sprintf("answered %d", resp.StatusCode))
-			time.Sleep(200 * time.Millisecond)
+			if !pause(ctx, 200*time.Millisecond) {
+				return nil, ctx.Err()
+			}
 			continue
 		case resp.StatusCode == http.StatusNoContent || resp.StatusCode >= 300:
 			resp.Body.Close()

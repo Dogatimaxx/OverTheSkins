@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -47,11 +48,16 @@ func (s *Store) path(key string) string {
 // Get returns the stored bytes and when they were written.
 func (s *Store) Get(key string) (data []byte, stored time.Time, ok bool) {
 	p := s.path(key)
-	data, err := os.ReadFile(p)
+	f, err := os.Open(p)
 	if err != nil {
 		return nil, time.Time{}, false
 	}
-	fi, err := os.Stat(p)
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, time.Time{}, false
+	}
+	data, err = io.ReadAll(f)
 	if err != nil {
 		return nil, time.Time{}, false
 	}
