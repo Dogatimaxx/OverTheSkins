@@ -1,0 +1,218 @@
+package iso
+
+import (
+	"math"
+
+	"github.com/overtheskins/overtheskins/internal/skin"
+)
+
+// Small software rasterizer (no GPU). Port of tinybrickboy/mcskin-api internal/render/tiny3d.go (MIT).
+
+const atlas = 64
+
+type (
+	vec [3]float64
+	mat [16]float64 // column-major 4x4
+)
+
+type geometry struct {
+	pos, nrm, uv []float64
+	idx          []int
+}
+
+type part struct {
+	g    *geometry
+	m    mat
+	mask bool
+}
+
+type texture [atlas * atlas * 4]byte
+
+func newTexture(s *skin.Skin) *texture {
+	var t texture
+	b := s.Image.Bounds()
+	for y := 0; y < min(b.Dy(), atlas); y++ {
+		for x := 0; x < min(b.Dx(), atlas); x++ {
+			p := s.Image.NRGBAAt(x, y)
+			i := (y*atlas + x) * 4
+			t[i], t[i+1], t[i+2], t[i+3] = p.R, p.G, p.B, p.A
+		}
+	}
+	return &t
+}
+
+func (t *texture) sample(u, v float64) (r, g, b, a byte) {
+	x := clampInt(int(math.Floor(u*atlas)), 0, atlas-1)
+	y := clampInt(int(math.Floor(v*atlas)), 0, atlas-1)
+	i := (y*atlas + x) * 4
+	return t[i], t[i+1], t[i+2], t[i+3]
+}
+
+func clampInt(v, lo, hi int) int { return max(lo, min(hi, v)) }
+
+// box builds a box mesh whose face UVs come from a Minecraft skin atlas region.
+func box(size [3]float64, origin [2]float64, tex [3]float64, keep float64) *geometry {
+	a, b, c := size[0]/2, size[1]/2, size[2]/2
+	u0, v0 := origin[0], origin[1]
+	tw, th, td := tex[0], tex[1], tex[2]
+
+	type face struct {
+		n [3]float64
+		v [4][3]float64
+		r [4]float64
+	}
+	faces := []face{
+		{[3]float64{0, 0, 1}, [4][3]float64{{-a, b, c}, {a, b, c}, {a, -b, c}, {-a, -b, c}}, [4]float64{u0 + td, v0 + td, tw, th}},
+		{[3]float64{0, 0, -1}, [4][3]float64{{a, b, -c}, {-a, b, -c}, {-a, -b, -c}, {a, -b, -c}}, [4]float64{u0 + 2*td + tw, v0 + td, tw, th}},
+		{[3]float64{1, 0, 0}, [4][3]float64{{a, b, c}, {a, b, -c}, {a, -b, -c}, {a, -b, c}}, [4]float64{u0 + td + tw, v0 + td, td, th}},
+		{[3]float64{-1, 0, 0}, [4][3]float64{{-a, b, -c}, {-a, b, c}, {-a, -b, c}, {-a, -b, -c}}, [4]float64{u0, v0 + td, td, th}},
+		{[3]float64{0, 1, 0}, [4][3]float64{{-a, b, -c}, {a, b, -c}, {a, b, c}, {-a, b, c}}, [4]float64{u0 + td, v0, tw, td}},
+		{[3]float64{0, -1, 0}, [4][3]float64{{-a, -b, c}, {a, -b, c}, {a, -b, -c}, {-a, -b, -c}}, [4]float64{u0 + td + tw, v0, tw, td}},
+	}
+	g := &geometry{}
+	k := 0
+	for _, f := range faces {
+		r := f.r
+		if keep < 1 && f.n[1] == 0 {
+			r[3] *= keep
+		}
+		uL, uR := r[0]/atlas, (r[0]+r[2])/atlas
+		vT, vB := r[1]/atlas, (r[1]+r[3])/atlas
+		uvs := [4][2]float64{{uL, vT}, {uR, vT}, {uR, vB}, {uL, vB}}
+		for i := 0; i < 4; i++ {
+			g.pos = append(g.pos, f.v[i][:]...)
+			g.nrm = append(g.nrm, f.n[:]...)
+			g.uv = append(g.uv, uvs[i][:]...)
+		}
+		g.idx = append(g.idx, k, k+1, k+2, k, k+2, k+3)
+		k += 4
+	}
+	return g
+}
+
+type vertex struct{ sx, sy, z, iw, u, v float64 }
+
+func raster(v [3]vertex, color []byte, zbuf []float64, w, h int, tex *texture, shade float64, mask bool) {
+	a, b, c := v[0], v[1], v[2]
+	minX := clampInt(int(math.Floor(math.Min(a.sx, math.Min(b.sx, c.sx)))), 0, w-1)
+	maxX := clampInt(int(math.Ceil(math.Max(a.sx, math.Max(b.sx, c.sx)))), 0, w-1)
+	minY := clampInt(int(math.Floor(math.Min(a.sy, math.Min(b.sy, c.sy)))), 0, h-1)
+	maxY := clampInt(int(math.Ceil(math.Max(a.sy, math.Max(b.sy, c.sy)))), 0, h-1)
+
+	area := (b.sx-a.sx)*(c.sy-a.sy) - (b.sy-a.sy)*(c.sx-a.sx)
+	if math.Abs(area) < 1e-9 {
+		return
+	}
+	inv := 1 / area
+	for y := minY; y <= maxY; y++ {
+		py := float64(y) + 0.5
+		for x := minX; x <= maxX; x++ {
+			px := float64(x) + 0.5
+			w0 := ((b.sx-px)*(c.sy-py) - (b.sy-py)*(c.sx-px)) * inv
+			w1 := ((c.sx-px)*(a.sy-py) - (c.sy-py)*(a.sx-px)) * inv
+			w2 := 1 - w0 - w1
+			if (w0 < 0 || w1 < 0 || w2 < 0) && (w0 > 0 || w1 > 0 || w2 > 0) {
+				continue
+			}
+			z := w0*a.z + w1*b.z + w2*c.z
+			zi := y*w + x
+			if z >= zbuf[zi] {
+				continue
+			}
+			iw := w0*a.iw + w1*b.iw + w2*c.iw
+			u := (w0*a.u*a.iw + w1*b.u*b.iw + w2*c.u*c.iw) / iw
+			vv := (w0*a.v*a.iw + w1*b.v*b.iw + w2*c.v*c.iw) / iw
+			tr, tg, tb, ta := tex.sample(u, vv)
+			if mask && ta < 128 {
+				continue
+			}
+			zbuf[zi] = z
+			ci := zi * 4
+			color[ci] = clamp8(float64(tr) * shade)
+			color[ci+1] = clamp8(float64(tg) * shade)
+			color[ci+2] = clamp8(float64(tb) * shade)
+			color[ci+3] = 255
+		}
+	}
+}
+
+func clamp8(f float64) byte { return byte(math.Max(0, math.Min(255, f))) }
+
+// ---- linear algebra ----
+
+func deg(d float64) float64 { return d * math.Pi / 180 }
+
+func mul(a, b mat) mat {
+	var o mat
+	for c := 0; c < 4; c++ {
+		for r := 0; r < 4; r++ {
+			var s float64
+			for k := 0; k < 4; k++ {
+				s += a[k*4+r] * b[c*4+k]
+			}
+			o[c*4+r] = s
+		}
+	}
+	return o
+}
+
+func translate(x, y, z float64) mat { return mat{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1} }
+
+func rotX(a float64) mat {
+	c, s := math.Cos(a), math.Sin(a)
+	return mat{1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1}
+}
+
+func tPoint(m mat, x, y, z float64) [4]float64 {
+	return [4]float64{
+		m[0]*x + m[4]*y + m[8]*z + m[12],
+		m[1]*x + m[5]*y + m[9]*z + m[13],
+		m[2]*x + m[6]*y + m[10]*z + m[14],
+		m[3]*x + m[7]*y + m[11]*z + m[15],
+	}
+}
+
+func tDir(m mat, x, y, z float64) vec {
+	return vec{
+		m[0]*x + m[4]*y + m[8]*z,
+		m[1]*x + m[5]*y + m[9]*z,
+		m[2]*x + m[6]*y + m[10]*z,
+	}
+}
+
+func perspective(fovy, aspect, near, far float64) mat {
+	f := 1 / math.Tan(fovy/2)
+	nf := 1 / (near - far)
+	return mat{f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0}
+}
+
+func ortho(half, near, far float64) mat {
+	nf := 1 / (near - far)
+	return mat{1 / half, 0, 0, 0, 0, 1 / half, 0, 0, 0, 0, 2 * nf, 0, 0, 0, (far + near) * nf, 1}
+}
+
+func sub(a, b vec) vec { return vec{a[0] - b[0], a[1] - b[1], a[2] - b[2]} }
+func cross(a, b vec) vec {
+	return vec{a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]}
+}
+func dot(a, b vec) float64 { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2] }
+
+func norm(a vec) vec {
+	l := math.Sqrt(dot(a, a))
+	if l == 0 {
+		l = 1
+	}
+	return vec{a[0] / l, a[1] / l, a[2] / l}
+}
+
+func lookAt(eye, center, up vec) mat {
+	z := norm(sub(eye, center))
+	x := norm(cross(up, z))
+	y := cross(z, x)
+	return mat{
+		x[0], y[0], z[0], 0,
+		x[1], y[1], z[1], 0,
+		x[2], y[2], z[2], 0,
+		-dot(x, eye), -dot(y, eye), -dot(z, eye), 1,
+	}
+}

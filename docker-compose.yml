@@ -1,0 +1,10 @@
+services:
+  overtheskins:
+    build: .
+    ports:
+      - "${HOST_PORT:-8080}:8080"
+    environment:
+      PORT: "8080"
+      PROVIDERS: "${PROVIDERS:-mojang,elyby,skmedix,tlauncher}"
+      RATE_LIMIT_PER_MINUTE: "${RATE_LIMIT_PER_MINUTE:-120}"
+    restart: unless-stopped

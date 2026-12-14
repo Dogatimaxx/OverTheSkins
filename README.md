@@ -1,1 +1,63 @@
 # OverTheSkins
+
+Minecraft skin API written in Go. Skin sources (providers) and skin types are plugins that register themselves; the core never names a concrete one. Everything is cached in memory, there is no external store.
+
+## Run
+
+```bash
+docker compose up --build        # http://localhost:8080
+# or
+go run ./cmd/overtheskins
+```
+
+## Endpoints
+
+Image types: `avatar`, `bust`, `body`, `pfp`, `3dpfp`, `isohead`, `isobust`, `isobody`, `mini`, `drops`.
+
+```
+GET /{type}/{username}[/{size}][.png]     size 8-512 (or ?size=)
+GET /{username}/{size}                    shorthand for avatar
+GET /3d/{username}                        interactive 3D viewer (?animation=walk|run|idle|wave|fly|crouch|none, rotate=false, bg=transparent|RRGGBB)
+GET /skin/{username}                      raw texture, X-Skin-Model: slim|classic
+GET /download/{username}                  raw texture as a file
+GET /health
+```
+
+Defaults: avatar 64, bust and body 100, pfp/mini/drops 128, 3dpfp and iso types 256.
+
+Query parameters:
+
+- `scale` (0.1-4), `x`, `y` (-2048..2048 px): zoom and move the figure inside the image.
+- `model=slim|classic`: override the arm model (body, bust, 3D, mini, drops).
+- `view=front|back`, `mirror=left|right`: body, mini, drops.
+- `yaw` (-360..360), `pitch` (-90..90): camera for 3dpfp and iso types.
+- `hat`, `jacket`, `sleeves`, `pants`, `lsleeve`, `rsleeve`, `lpants`, `rpants` (`0` hides), `aa` (off, or 1-4): 3D, mini, drops.
+- `priority=213`: provider order by digit (1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix); unlisted providers follow as fallbacks.
+- `default=404`: 404 for unknown players instead of the bundled Steve skin.
+
+Responses carry `Cache-Control` and `ETag` (304 on match). Limits: 120 requests/min per IP (429), render queue overflow returns 503.
+
+## Configuration
+
+| Variable | Default |
+|---|---|
+| `PORT` | `8080` |
+| `PROVIDERS` (default order) | `mojang,elyby,skmedix,tlauncher` |
+| `RATE_LIMIT_PER_MINUTE` (0 = off) | `120` |
+| `RENDER_MAX_CONCURRENCY` | CPU count |
+| `RENDER_MAX_QUEUE` | 16 x concurrency |
+| `TRUST_PROXY` (use rightmost `X-Forwarded-For`) | `true` |
+
+## Adding a provider
+
+1. Create `internal/provider/<name>/` with a type implementing `provider.Provider` (`Name`, `ID`, `Fetch`).
+2. Call `provider.Register` in its `init()`.
+3. Add one blank import to `internal/provider/all/all.go`.
+
+## Adding a skin type
+
+Implement `skintype.Renderer` (an image) or `skintype.Page` (custom response), call `skintype.Register` in `init()`, and add a blank import to `internal/skintype/all/all.go`. The API layer handles size, framing, caching, scheduling and ETags for renderers.
+
+## Credits
+
+The 3D renderer and pfp style are ported from [tinybrickboy/mcskin-api](https://github.com/tinybrickboy/mcskin-api) (MIT). The 3D viewer page loads [skinview3d](https://github.com/bs-community/skinview3d) (MIT). Not affiliated with Mojang, Microsoft or the skin providers.
