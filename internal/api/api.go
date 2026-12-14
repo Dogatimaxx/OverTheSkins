@@ -12,10 +12,10 @@ import (
 	"net"
 	"net/http"
 	"regexp"
-	"unicode/utf8"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/overtheskins/overtheskins/internal/cache"
 	"github.com/overtheskins/overtheskins/internal/config"
