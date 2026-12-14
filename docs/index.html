@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OverTheSkins API · Docs &amp; Playground</title>
+<meta name="description" content="Documentation and live playground for the OverTheSkins Minecraft skin rendering API.">
+<link rel="stylesheet" href="styles.css">
+<script src="script.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="top-inner">
+    <a class="brand" href="#docs" aria-label="OverTheSkins home">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>OverTheSkins<small>API reference</small></span>
+    </a>
+    <label class="base">
+      <span>API base URL</span>
+      <input id="base" type="url" inputmode="url" spellcheck="false" autocomplete="off" placeholder="same origin">
+    </label>
+  </div>
+
+  <div class="tabs-wrap">
+    <div class="tabs" role="tablist" aria-label="Sections">
+      <button role="tab" id="tab-docs" aria-controls="panel-docs" aria-selected="true" tabindex="0">Documentation</button>
+      <button role="tab" id="tab-play" aria-controls="panel-play" aria-selected="false" tabindex="-1">Playground</button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <!-- ============ DOCUMENTATION ============ -->
+  <section id="panel-docs" role="tabpanel" aria-labelledby="tab-docs" tabindex="0">
+    <div class="docs">
+      <nav class="toc" aria-label="On this page">
+        <a href="#d-overview">Overview</a>
+        <a href="#d-types">Skin types</a>
+        <a href="#d-routes">Routes</a>
+        <a href="#d-params">Parameters</a>
+        <a href="#d-examples">Examples</a>
+        <a href="#d-3d">3D viewer</a>
+        <a href="#d-limits">Caching &amp; limits</a>
+      </nav>
+
+      <article class="prose">
+        <section id="d-overview">
+          <h1>Render any Minecraft skin with a URL</h1>
+          <p class="lead">OverTheSkins turns a player name into an image. Put the URL in an <code>&lt;img&gt;</code> tag; no keys, no SDK. Every preview on this site shows the player <b>MegalodonUwU</b> and is loaded live from the API as you scroll.</p>
+          <pre class="code" data-copy><code>&lt;img src="<span data-base></span>/bust/MegalodonUwU?size=128" alt="MegalodonUwU"&gt;</code></pre>
+          <p>Skins are looked up across several sources (Mojang, Ely.by, TLauncher, SKMedix). Unknown players return the bundled Steve skin unless you pass <code>default=404</code>.</p>
+        </section>
+
+        <section id="d-types">
+          <h2>Skin types</h2>
+          <p>Ten image types. Each card loads its preview when it scrolls into view.</p>
+          <div class="grid" id="type-grid"></div>
+        </section>
+
+        <section id="d-routes">
+          <h2>Routes</h2>
+          <div class="routes" id="route-list"></div>
+        </section>
+
+        <section id="d-params">
+          <h2>Query parameters</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Parameter</th><th>Values</th><th>Applies to</th><th>What it does</th></tr></thead>
+              <tbody id="param-rows"></tbody>
+            </table>
+          </div>
+          <p>Default sizes: avatar 64, bust and body 100, pfp, mini and drops 128, 3dpfp and iso types 256.</p>
+        </section>
+
+        <section id="d-examples">
+          <h2>Parameter examples</h2>
+          <p>Each example is a real request. Open one in the playground to tweak it.</p>
+          <div class="grid" id="example-grid"></div>
+        </section>
+
+        <section id="d-3d">
+          <h2>3D viewer</h2>
+          <p>An interactive, draggable viewer you embed with an iframe. It loads only when you ask.</p>
+          <pre class="code" data-copy><code>&lt;iframe src="<span data-base></span>/3d/MegalodonUwU?animation=walk" width="320" height="420" loading="lazy"&gt;&lt;/iframe&gt;</code></pre>
+          <ul class="plain">
+            <li><code>animation</code>: <code>walk</code>, <code>run</code>, <code>idle</code>, <code>wave</code>, <code>fly</code>, <code>crouch</code>, <code>none</code></li>
+            <li><code>rotate=false</code> stops the auto-rotation</li>
+            <li><code>bg=transparent</code> or <code>bg=RRGGBB</code> sets the background</li>
+          </ul>
+          <div class="viewer-card" id="doc-viewer">
+            <button type="button" class="btn" id="load-3d">Load 3D preview</button>
+          </div>
+        </section>
+
+        <section id="d-limits">
+          <h2>Caching and limits</h2>
+          <ul class="plain">
+            <li>Responses carry <code>Cache-Control</code> and an <code>ETag</code>; a matching <code>If-None-Match</code> gets <code>304</code>.</li>
+            <li>120 requests per minute per IP, then <code>429</code> with <code>Retry-After</code>.</li>
+            <li>Size must be 8 to 512, else <code>400</code>. When the render queue is full the API returns <code>503</code>.</li>
+            <li><code>GET /health</code> is never rate limited.</li>
+          </ul>
+        </section>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============ PLAYGROUND ============ -->
+  <section id="panel-play" role="tabpanel" aria-labelledby="tab-play" tabindex="0" hidden>
+    <div class="play">
+      <form class="controls" id="form" autocomplete="off" novalidate>
+        <h2>Request</h2>
+        <div class="field">
+          <label for="f-type">Type</label>
+          <select id="f-type" name="type"></select>
+        </div>
+        <div class="field">
+          <label for="f-user">Player</label>
+          <input id="f-user" name="user" value="MegalodonUwU" maxlength="16" spellcheck="false">
+        </div>
+        <div id="dyn"></div>
+        <div class="field">
+          <label for="f-priority">Source priority</label>
+          <input id="f-priority" name="priority" placeholder="e.g. 213" inputmode="numeric" pattern="[1-4]*" maxlength="4">
+          <small>1 Mojang · 2 Ely.by · 3 TLauncher · 4 SKMedix</small>
+        </div>
+        <label class="check"><input type="checkbox" name="default404"> Return 404 for unknown players</label>
+        <button type="button" class="btn ghost" id="reset">Reset</button>
+      </form>
+
+      <div class="stage">
+        <div class="preview" id="preview" aria-live="polite">
+          <div class="checker">
+            <img id="out" alt="Rendered skin preview" hidden>
+            <iframe id="out3d" title="3D skin viewer" hidden></iframe>
+          </div>
+          <p class="status" id="status" role="status">Ready</p>
+        </div>
+
+        <div class="outputs">
+          <div class="out-row">
+            <h3>URL</h3>
+            <pre class="code" id="o-url"><code></code></pre>
+            <button type="button" class="btn small" data-copy-target="o-url">Copy</button>
+          </div>
+          <div class="out-row">
+            <h3>HTML</h3>
+            <pre class="code" id="o-html"><code></code></pre>
+            <button type="button" class="btn small" data-copy-target="o-html">Copy</button>
+          </div>
+          <div class="out-row">
+            <h3>curl</h3>
+            <pre class="code" id="o-curl"><code></code></pre>
+            <button type="button" class="btn small" data-copy-target="o-curl">Copy</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">Not affiliated with Mojang, Microsoft or the skin providers.</footer>
+</body>
+</html>
