@@ -135,5 +135,3 @@ legend{font-size:.8rem;font-weight:600;padding:0 .3rem}
   html{scroll-padding-top:9rem}
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.thumb.wait::after{animation:none}*{transition:none!important}}
-
-.checker img[data-raw]{image-rendering:pixelated;width:min(100%,512px)}

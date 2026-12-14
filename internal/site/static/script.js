@@ -20,7 +20,6 @@
     { id: "drops", name: "Drops", size: 128, desc: "Figure with a drop shadow." },
   ];
   const IMG = TYPES.map(t => t.id);
-  const RAW = ["skin", "download"];
   const ISO = ["3dpfp", "isohead", "isobust", "isobody"];
   const BODYLIKE = ["bust", "body", "pfp", "mini", "drops"];
   const AAABLE = [...ISO, "mini", "drops"];
@@ -28,7 +27,7 @@
   const LAYERS = ["hat", "jacket", "sleeves", "pants", "lsleeve", "rsleeve", "lpants", "rpants"];
 
   const PARAMS = [
-    { name: "size", kind: "num", min: 8, max: 512, types: IMG, vals: "8 to 512", doc: "Output size in pixels. Also accepted as a path segment: /bust/{username}/200 or /bust/{username}/200.png, and /{username}/200 for avatar." },
+    { name: "size", kind: "num", min: 8, max: 512, types: IMG, vals: "8 to 512", doc: "Output size in pixels (also accepted as a path segment)." },
     { name: "scale", kind: "range", min: 0.1, max: 4, step: 0.1, def: 1, types: IMG, vals: "0.1 to 4", doc: "Zoom the figure inside the image." },
     { name: "x", kind: "num", min: -2048, max: 2048, types: IMG, vals: "-2048 to 2048", doc: "Move the figure horizontally, in pixels." },
     { name: "y", kind: "num", min: -2048, max: 2048, types: IMG, vals: "-2048 to 2048", doc: "Move the figure vertically, in pixels." },
@@ -38,17 +37,11 @@
     { name: "yaw", kind: "num", min: -360, max: 360, types: ISO, vals: "-360 to 360", doc: "Camera rotation around the figure." },
     { name: "pitch", kind: "num", min: -90, max: 90, types: ISO, vals: "-90 to 90", doc: "Camera tilt." },
     { name: "layers", kind: "layers", types: LAYERED, vals: LAYERS.join(", "), doc: "Set to 0 to hide that skin layer." },
-    { name: "aa", kind: "sel", opts: ["off", "1", "2", "3", "4"], types: AAABLE, vals: "off, 1 to 4", doc: "Anti-aliasing level. Also accepted as antialias." },
+    { name: "aa", kind: "sel", opts: ["off", "1", "2", "3", "4"], types: AAABLE, vals: "off, 1 to 4", doc: "Anti-aliasing level." },
     { name: "priority", kind: "global", types: ["all"], vals: "digits, e.g. 213", doc: "Source order: 1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix. Unlisted sources follow as fallbacks." },
     { name: "default", kind: "global", types: ["all"], vals: "404", doc: "Return 404 for unknown players instead of the Steve skin." },
   ];
-  // "local" fields shape the URL or the snippet but are never sent as query parameters.
-  const URLSTYLE = { name: "urlstyle", label: "size in URL", kind: "sel", local: true, types: IMG,
-    opts: t => t === "avatar" ? ["path", "png", "shorthand"] : ["path", "png"],
-    names: { path: "/{size} in path", png: "/{size}.png in path", shorthand: "/{username}/{size} shorthand" } };
   const V3D = [
-    { name: "width", kind: "num", min: 120, max: 1200, local: true, ph: "320", label: "iframe width" },
-    { name: "height", kind: "num", min: 120, max: 1200, local: true, ph: "420", label: "iframe height" },
     { name: "animation", kind: "sel", opts: ["walk", "run", "idle", "wave", "fly", "crouch", "none"], def: "walk" },
     { name: "rotate", kind: "sel", opts: ["true", "false"], def: "true" },
     { name: "bg", kind: "text", ph: "transparent or RRGGBB" },
@@ -274,15 +267,11 @@
 
   function paramsFor(type) {
     if (type === "3d") return V3D;
-    if (RAW.includes(type)) return [];
-    const ps = PARAMS.filter(p => p.kind !== "global" && p.types.includes(type));
-    ps.splice(ps.findIndex(p => p.name === "size") + 1, 0, URLSTYLE);
-    return ps;
+    return PARAMS.filter(p => p.kind !== "global" && p.types.includes(type));
   }
-  function queryFor(share) {
+  function queryFor() {
     const q = {};
     for (const p of paramsFor(state.type)) {
-      if (p.local && !share) continue;
       if (p.kind === "layers") { for (const l of LAYERS) if (state.p[l] === "0") q[l] = "0"; continue; }
       const v = state.p[p.name];
       if (v === "" || v == null) continue;
@@ -291,7 +280,7 @@
       q[p.name] = v;
     }
     if (state.priority) q.priority = state.priority;
-    if (state.default404 && state.type !== "3d") q.default = "404";
+    if (state.default404) q.default = "404";
     return q;
   }
 
@@ -311,13 +300,12 @@
       }
       fs.append(g); return fs;
     }
-    wrap.append(h("label", { for: id, text: p.label || p.name }));
+    wrap.append(h("label", { for: id, text: p.name }));
     let el;
     if (p.kind === "sel") {
       el = h("select", { id });
       el.append(h("option", { value: "", text: "default" }));
-      const opts = typeof p.opts === "function" ? p.opts(state.type) : p.opts;
-      for (const o of opts) el.append(h("option", { value: o, text: p.names?.[o] || o }));
+      for (const o of p.opts) el.append(h("option", { value: o, text: o }));
       el.value = val;
       el.addEventListener("change", () => set(el.value));
     } else if (p.kind === "range") {
@@ -347,33 +335,20 @@
   }
 
   function syncAll() {
-    form.elements.default404.closest("label").hidden = state.type === "3d";
     typeSel.value = state.type; userIn.value = state.user; prioIn.value = state.priority;
     form.elements.default404.checked = state.default404;
     renderControls(); update();
   }
 
-  function urlFor(base) {
-    const q = queryFor(), user = state.user || player, style = state.p.urlstyle, size = state.p.size;
-    if (IMG.includes(state.type) && size && style) {
-      delete q.size;
-      const u = new URLSearchParams(q).toString(), tail = u ? "?" + u : "", n = encodeURIComponent(user);
-      if (style === "shorthand" && state.type === "avatar") return `${base}/${n}/${size}${tail}`;
-      return `${base}/${state.type}/${n}/${size}${style === "png" ? ".png" : ""}${tail}`;
-    }
-    return buildUrl(state.type, user, q, base);
-  }
   function snippets() {
-    const url = urlFor(shownBase());
-    const is3d = state.type === "3d", name = state.user || player;
-    const w = state.p.width || 320, ht = state.p.height || 420;
+    const q = queryFor();
+    const url = buildUrl(state.type, state.user || player, q, shownBase());
+    const is3d = state.type === "3d";
     return {
       url,
-      html: is3d ? `<iframe src="${url}" width="${w}" height="${ht}" loading="lazy"></iframe>`
-        : state.type === "download" ? `<a href="${url}" download>Download ${name}'s skin</a>`
-        : `<img src="${url}" alt="${name}">`,
-      curl: state.type === "download" ? `curl -OJ "${url}"` : `curl -o ${is3d ? "viewer.html" : state.type + ".png"} "${url}"`,
-      fetchUrl: urlFor(apiBase()),
+      html: is3d ? `<iframe src="${url}" width="320" height="420" loading="lazy"></iframe>` : `<img src="${url}" alt="${state.user || player}">`,
+      curl: `curl -o ${state.type}.png "${url}"`.replace(/\.png/, is3d ? ".html" : ".png"),
+      fetchUrl: buildUrl(state.type, state.user || player, q, apiBase()),
     };
   }
 
@@ -387,14 +362,11 @@
 
     if (state.type === "3d") {
       out.hidden = true; out3d.hidden = false;
-      out3d.style.height = (state.p.height || 440) + "px";
-      out3d.style.maxWidth = state.p.width ? state.p.width + "px" : "";
       out3d.src = fetchUrl;
       setStatus("3D viewer loaded. Drag to rotate.");
       return;
     }
     out3d.hidden = true; out3d.removeAttribute("src");
-    out.toggleAttribute("data-raw", RAW.includes(state.type));
     setStatus("Rendering…");
     try {
       const res = await fetch(fetchUrl, { signal: ctl.signal });
@@ -425,7 +397,7 @@
     $("#o-url code").textContent = s.url;
     $("#o-html code").textContent = s.html;
     $("#o-curl code").textContent = s.curl;
-    const sp = new URLSearchParams({ t: state.type, u: state.user, ...queryFor(true) });
+    const sp = new URLSearchParams({ t: state.type, u: state.user, ...queryFor() });
     if (!$("#panel-play").hidden) history.replaceState(null, "", "#playground?" + sp);
     $("#o-share code").textContent = location.origin + location.pathname + "#playground?" + sp;
     refresh();
@@ -436,7 +408,7 @@
     if (!m) return false;
     const sp = new URLSearchParams(m[1]);
     const t = sp.get("t");
-    if (t && (t === "3d" || RAW.includes(t) || IMG.includes(t))) state.type = t;
+    if (t && (t === "3d" || IMG.includes(t))) state.type = t;
     if (NAME_RE.test(sp.get("u") || "")) state.user = sp.get("u");
     state.p = {};
     for (const p of paramsFor(state.type)) {
@@ -452,8 +424,8 @@
     if (playReady) { update(); return; }
     playReady = true;
     if (!loadFromHash()) state.user = player;
-    typeSel.append(...TYPES.map(t => h("option", { value: t.id, text: `${t.name} (${t.id})` })), h("option", { value: "3d", text: "3D viewer (3d)" }), h("option", { value: "skin", text: "Raw texture (skin)" }), h("option", { value: "download", text: "Texture download (download)" }));
-    typeSel.addEventListener("change", () => { state.type = typeSel.value; state.p = {}; form.elements.default404.closest("label").hidden = state.type === "3d"; renderControls(); update(); });
+    typeSel.append(...TYPES.map(t => h("option", { value: t.id, text: `${t.name} (${t.id})` })), h("option", { value: "3d", text: "3D viewer (3d)" }));
+    typeSel.addEventListener("change", () => { state.type = typeSel.value; state.p = {}; renderControls(); update(); });
     userIn.addEventListener("input", () => { state.user = userIn.value.trim(); update(); });
     prioIn.addEventListener("input", () => { prioIn.value = prioIn.value.replace(/[^1-4]/g, ""); state.priority = prioIn.value; update(); });
     form.elements.default404.addEventListener("change", e => { state.default404 = e.target.checked; update(); });
