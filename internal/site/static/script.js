@@ -38,7 +38,7 @@
     { name: "pitch", kind: "num", min: -90, max: 90, types: ISO, vals: "-90 to 90", doc: "Camera tilt." },
     { name: "layers", kind: "layers", types: LAYERED, vals: LAYERS.join(", "), doc: "Set to 0 to hide that skin layer." },
     { name: "aa", kind: "sel", opts: ["off", "1", "2", "3", "4"], types: AAABLE, vals: "off, 1 to 4", doc: "Anti-aliasing level." },
-    { name: "priority", kind: "global", types: ["all"], vals: "digits, e.g. 213", doc: "Source order: 1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix. Unlisted sources follow as fallbacks." },
+    { name: "priority", kind: "global", types: ["all"], vals: "digits, e.g. 213", doc: "Source order: 1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix, 5 Drasl, 6 Blessing Skin, 7 LittleSkin. Unlisted sources follow as fallbacks." },
     { name: "default", kind: "global", types: ["all"], vals: "404", doc: "Return 404 for unknown players instead of the Steve skin." },
   ];
   const V3D = [

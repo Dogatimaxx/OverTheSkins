@@ -32,7 +32,7 @@ Query parameters:
 - `view=front|back`, `mirror=left|right`: bust, body, pfp, mini, drops.
 - `yaw` (-360..360), `pitch` (-90..90): camera for 3dpfp and iso types.
 - `hat`, `jacket`, `sleeves`, `pants`, `lsleeve`, `rsleeve`, `lpants`, `rpants` (`0` hides): bust, body, pfp, 3D, mini, drops. `aa` (off, or 1-4): 3D, mini, drops.
-- `priority=213`: provider order by digit (1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix); unlisted providers follow as fallbacks.
+- `priority=213`: provider order by digit (1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix, 5 Drasl, 6 Blessing Skin, 7 LittleSkin); unlisted providers follow as fallbacks.
 - `default=404`: 404 for unknown players instead of the bundled Steve skin.
 
 Responses carry `Cache-Control` and `ETag` (304 on match). Limits: 120 requests/min per IP (429), render queue overflow returns 503.
@@ -42,10 +42,11 @@ Responses carry `Cache-Control` and `ETag` (304 on match). Limits: 120 requests/
 | Variable | Default |
 |---|---|
 | `PORT` | `8080` |
-| `PROVIDERS` (default order) | `mojang,elyby,skmedix,tlauncher` |
+| `PROVIDERS` (default order) | `mojang,elyby,skmedix,tlauncher,drasl,blessingskin,littleskin` |
 | `RATE_LIMIT_PER_MINUTE` (0 = off) | `120` |
 | `RENDER_MAX_CONCURRENCY` | CPU count |
 | `RENDER_MAX_QUEUE` | 16 x concurrency |
+| `DRASL_URL` (base URL of your Drasl instance; Drasl is disabled when unset) | unset |
 | `TRUST_PROXY` (use rightmost `X-Forwarded-For`) | `true` |
 
 ## Adding a provider

@@ -33,7 +33,7 @@ const (
 	minSize, maxSize   = 8, 512
 	minScale, maxScale = 0.1, 4.0
 	maxOffset          = 2048
-	priorityHelp       = "Invalid priority. Use distinct digits: 1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix (e.g. ?priority=213)."
+	priorityHelp       = "Invalid priority. Use distinct digits: 1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix, 5 Drasl, 6 Blessing Skin, 7 LittleSkin (e.g. ?priority=213)."
 )
 
 type rendered struct {

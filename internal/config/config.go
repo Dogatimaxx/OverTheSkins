@@ -21,7 +21,7 @@ func Load() Config {
 	conc := max(1, envInt("RENDER_MAX_CONCURRENCY", runtime.NumCPU()))
 	c := Config{
 		Addr:               ":" + env("PORT", "8080"),
-		Providers:          split(env("PROVIDERS", "mojang,elyby,skmedix,tlauncher")),
+		Providers:          split(env("PROVIDERS", "mojang,elyby,skmedix,tlauncher,drasl,blessingskin,littleskin")),
 		RateLimitPerMinute: envInt("RATE_LIMIT_PER_MINUTE", 120),
 		RenderConcurrency:  conc,
 		RenderMaxQueue:     max(1, envInt("RENDER_MAX_QUEUE", conc*16)),

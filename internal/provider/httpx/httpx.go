@@ -131,3 +131,38 @@ func (c *Client) Texture(ctx context.Context, url string, slim bool) (*skin.Skin
 	}
 	return s, nil
 }
+
+// Do sends a prepared request (e.g. POST) with the same retry, breaker and
+// error mapping as Get, and returns the body capped at limit bytes.
+func (c *Client) Do(req *http.Request, limit int64) ([]byte, error) {
+	if !c.allowed() {
+		return nil, unavailable(c.name, "circuit open")
+	}
+	req.Header.Set("User-Agent", c.ua)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		if req.Context().Err() != nil {
+			return nil, req.Context().Err()
+		}
+		c.record(false)
+		return nil, unavailable(c.name, err.Error())
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
+		c.record(false)
+		return nil, unavailable(c.name, fmt.Sprintf("answered %d", resp.StatusCode))
+	case resp.StatusCode >= 300 || resp.StatusCode == http.StatusNoContent:
+		c.record(true)
+		return nil, skin.ErrNotFound
+	}
+	c.record(true)
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, unavailable(c.name, err.Error())
+	}
+	if int64(len(b)) > limit {
+		return nil, errors.New("response too large")
+	}
+	return b, nil
+}

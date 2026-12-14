@@ -16,7 +16,7 @@ import (
 type Provider interface {
 	// Name is the registry key used in config (PROVIDERS=mojang,elyby,...).
 	Name() string
-	// ID is the unique digit used by ?priority= (1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix).
+	// ID is the unique digit used by ?priority= (1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix, 5 Drasl, 6 Blessing Skin, 7 LittleSkin).
 	ID() int
 	// Fetch returns skin.ErrNotFound when the player is unknown to the source and
 	// skin.ErrUnavailable (wrapped is fine) when the source is down or rate limited.

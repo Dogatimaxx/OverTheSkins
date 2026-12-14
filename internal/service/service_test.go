@@ -7,12 +7,12 @@ import (
 )
 
 func TestOrder(t *testing.T) {
-	s, err := New([]string{"mojang", "elyby", "skmedix", "tlauncher"})
+	s, err := New([]string{"mojang", "elyby", "skmedix", "tlauncher", "drasl", "blessingskin", "littleskin"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	o, ok := s.Order("23")
-	if !ok || len(o) != 4 || o[0].Name() != "elyby" || o[1].Name() != "tlauncher" || o[2].Name() != "mojang" {
+	if !ok || len(o) != 7 || o[0].Name() != "elyby" || o[1].Name() != "tlauncher" || o[2].Name() != "mojang" {
 		t.Fatalf("bad order %v %v", o, ok)
 	}
 	for _, bad := range []string{"11", "9", "a"} {
