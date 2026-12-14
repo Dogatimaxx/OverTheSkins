@@ -38,13 +38,14 @@
     { name: "pitch", kind: "num", min: -90, max: 90, types: ISO, vals: "-90 to 90", doc: "Camera tilt." },
     { name: "layers", kind: "layers", types: LAYERED, vals: LAYERS.join(", "), doc: "Set to 0 to hide that skin layer." },
     { name: "aa", kind: "sel", opts: ["off", "1", "2", "3", "4"], types: AAABLE, vals: "off, 1 to 4", doc: "Anti-aliasing level." },
-    { name: "priority", kind: "global", types: ["all"], vals: "digits, e.g. 213", doc: "Source order: 1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix, 5 Drasl, 6 Blessing Skin, 7 LittleSkin. Unlisted sources follow as fallbacks." },
+    { name: "priority", kind: "global", types: ["all"], vals: "digits, e.g. 213", doc: "Source order: 1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix, 5 Drasl, 6 Blessing Skin, 7 LittleSkin, 8 and 9 extra Blessing Skin servers when configured. Unlisted sources follow as fallbacks." },
     { name: "default", kind: "global", types: ["all"], vals: "404", doc: "Return 404 for unknown players instead of the Steve skin." },
   ];
   const V3D = [
     { name: "animation", kind: "sel", opts: ["walk", "run", "idle", "wave", "fly", "crouch", "none"], def: "walk" },
     { name: "rotate", kind: "sel", opts: ["true", "false"], def: "true" },
     { name: "bg", kind: "text", ph: "transparent or RRGGBB" },
+    { name: "cape", kind: "sel", opts: ["true", "false"], def: "true" },
   ];
 
   const ROUTES = [
@@ -55,6 +56,8 @@
     ["/download/{username}", "Raw texture as a file download."],
     ["/cape/{username}", "Raw cape texture, 404 when the player has none."],
     ["/capefront/{username}", "The outside of the cape as an image (size 8-512)."],
+    ["/providers", "Sources with priority digit, capabilities and recent health (JSON)."],
+    ["/metrics", "Prometheus metrics."],
     ["/health", "Health check."],
   ];
 
@@ -439,6 +442,28 @@
     $$("[data-copy-target]").forEach(b => b.addEventListener("click", () => copy($("#" + b.dataset.copyTarget).textContent, b)));
     syncAll();
   }
+
+  async function loadSources() {
+    const body = $("#src-rows");
+    try {
+      const r = await fetch(apiBase() + "/providers");
+      const data = await r.json();
+      body.replaceChildren(...data.providers.map(p => {
+        const st = p.stats || {};
+        const n = (st.found || 0) + (st.notFound || 0);
+        return h("tr", {},
+          h("td", { text: String(p.priority) }),
+          h("td", { text: p.name }),
+          h("td", { text: p.cape ? "yes" : "no" }),
+          h("td", { text: p.uuid ? "yes" : "no" }),
+          h("td", { text: n ? `${st.found || 0} of ${n}` : "not asked yet" }),
+          h("td", { text: st.avgMillis ? st.avgMillis + " ms" : "-" }));
+      }));
+    } catch {
+      body.replaceChildren(h("tr", {}, h("td", { colspan: "6", text: "Status is not available from this base URL." })));
+    }
+  }
+  loadSources();
 
   baseInput.addEventListener("change", () => {
     localStorage.setItem("ots-base", apiBase());
