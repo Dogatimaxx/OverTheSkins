@@ -58,6 +58,50 @@ func (c *Client) FetchUUID(ctx context.Context, id string) (*skin.Skin, error) {
 	if c == nil {
 		return nil, skin.ErrNotFound
 	}
+	t, err := c.textures(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	u, ok := c.sameHost(t.Skin.URL)
+	if !ok {
+		return nil, skin.ErrNotFound
+	}
+	return c.tex.Texture(ctx, u, t.Skin.Metadata.Model == "slim")
+}
+
+// FetchCape returns the cape of a player name.
+func (c *Client) FetchCape(ctx context.Context, player string) ([]byte, error) {
+	if c == nil {
+		return nil, skin.ErrNotFound
+	}
+	id, err := c.profileID(ctx, player)
+	if err != nil {
+		return nil, err
+	}
+	t, err := c.textures(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	u, ok := c.sameHost(t.Cape.URL)
+	if !ok {
+		return nil, skin.ErrNotFound
+	}
+	return c.tex.Cape(ctx, u)
+}
+
+type textureSet struct {
+	Skin struct {
+		URL      string `json:"url"`
+		Metadata struct {
+			Model string `json:"model"`
+		} `json:"metadata"`
+	} `json:"SKIN"`
+	Cape struct {
+		URL string `json:"url"`
+	} `json:"CAPE"`
+}
+
+func (c *Client) textures(ctx context.Context, id string) (*textureSet, error) {
 	b, err := c.api.GetBytes(ctx, c.apiRoot+"/sessionserver/session/minecraft/profile/"+url.PathEscape(id), 1<<16)
 	if err != nil {
 		return nil, err
@@ -77,26 +121,23 @@ func (c *Client) FetchUUID(ctx context.Context, id string) (*skin.Skin, error) {
 			return nil, skin.ErrNotFound
 		}
 		var payload struct {
-			Textures struct {
-				Skin struct {
-					URL      string `json:"url"`
-					Metadata struct {
-						Model string `json:"model"`
-					} `json:"metadata"`
-				} `json:"SKIN"`
-			} `json:"textures"`
+			Textures textureSet `json:"textures"`
 		}
 		if json.Unmarshal(raw, &payload) != nil {
 			return nil, skin.ErrNotFound
 		}
-		u, err := url.Parse(payload.Textures.Skin.URL)
-		// Only fetch textures hosted by the configured server.
-		if err != nil || u.Host != c.host || (u.Scheme != "http" && u.Scheme != "https") {
-			return nil, skin.ErrNotFound
-		}
-		return c.tex.Texture(ctx, u.String(), payload.Textures.Skin.Metadata.Model == "slim")
+		return &payload.Textures, nil
 	}
 	return nil, skin.ErrNotFound
+}
+
+// sameHost accepts only http(s) texture URLs hosted by the configured server.
+func (c *Client) sameHost(raw string) (string, bool) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host != c.host || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", false
+	}
+	return u.String(), true
 }
 
 // profileID resolves a name to a profile id via the bulk lookup endpoint.

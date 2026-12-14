@@ -166,3 +166,19 @@ func (c *Client) Do(req *http.Request, limit int64) ([]byte, error) {
 	}
 	return b, nil
 }
+
+// Cape downloads a cape PNG (64x32 or a multiple, or the 22x17 legacy layout) and
+// returns it unchanged. A bad texture means "no cape".
+func (c *Client) Cape(ctx context.Context, url string) ([]byte, error) {
+	b, err := c.GetBytes(ctx, url, skin.MaxBytes)
+	if err != nil {
+		if errors.Is(err, skin.ErrUnavailable) || errors.Is(err, skin.ErrNotFound) {
+			return nil, err
+		}
+		return nil, skin.ErrNotFound
+	}
+	if !skin.ValidCape(b) {
+		return nil, skin.ErrNotFound
+	}
+	return b, nil
+}

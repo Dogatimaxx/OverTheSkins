@@ -38,32 +38,31 @@ type texture struct {
 	} `json:"metadata"`
 }
 
-func (m *Mojang) Fetch(ctx context.Context, player string) (*skin.Skin, error) {
+func (m *Mojang) lookupID(ctx context.Context, player string) (string, error) {
 	var prof struct {
 		ID string `json:"id"`
 	}
 	b, err := m.api.GetBytes(ctx, lookupURL+url.PathEscape(player), 1<<16)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	if json.Unmarshal(b, &prof) != nil || prof.ID == "" {
-		return nil, skin.ErrNotFound
+		return "", skin.ErrNotFound
 	}
-
-	return m.FetchUUID(ctx, prof.ID)
+	return prof.ID, nil
 }
 
-// FetchUUID reads the session profile of a UUID (32 hex digits).
-func (m *Mojang) FetchUUID(ctx context.Context, id string) (*skin.Skin, error) {
+// textures reads the signed textures property of a session profile.
+func (m *Mojang) textures(ctx context.Context, id string) (skinTex, capeTex texture, err error) {
 	b, err := m.api.GetBytes(ctx, profileURL+url.PathEscape(id), 1<<16)
 	if err != nil {
-		return nil, err
+		return skinTex, capeTex, err
 	}
 	var sess struct {
 		Properties []struct{ Name, Value string } `json:"properties"`
 	}
 	if json.Unmarshal(b, &sess) != nil {
-		return nil, skin.ErrNotFound
+		return skinTex, capeTex, skin.ErrNotFound
 	}
 	for _, p := range sess.Properties {
 		if !strings.EqualFold(p.Name, "textures") {
@@ -71,18 +70,57 @@ func (m *Mojang) FetchUUID(ctx context.Context, id string) (*skin.Skin, error) {
 		}
 		raw, err := base64.StdEncoding.DecodeString(p.Value)
 		if err != nil {
-			return nil, skin.ErrNotFound
+			return skinTex, capeTex, skin.ErrNotFound
 		}
 		var payload struct {
 			Textures struct {
 				Skin texture `json:"SKIN"`
+				Cape texture `json:"CAPE"`
 			} `json:"textures"`
 		}
-		if json.Unmarshal(raw, &payload) != nil || payload.Textures.Skin.URL == "" {
-			return nil, skin.ErrNotFound
+		if json.Unmarshal(raw, &payload) != nil {
+			return skinTex, capeTex, skin.ErrNotFound
 		}
-		t := payload.Textures.Skin
-		return m.tex.Texture(ctx, t.URL, t.Metadata.Model == "slim")
+		return payload.Textures.Skin, payload.Textures.Cape, nil
 	}
-	return nil, skin.ErrNotFound
+	return skinTex, capeTex, skin.ErrNotFound
+}
+
+func (m *Mojang) Fetch(ctx context.Context, player string) (*skin.Skin, error) {
+	id, err := m.lookupID(ctx, player)
+	if err != nil {
+		return nil, err
+	}
+	return m.FetchUUID(ctx, id)
+}
+
+// FetchUUID reads the session profile of a UUID (32 hex digits).
+func (m *Mojang) FetchUUID(ctx context.Context, id string) (*skin.Skin, error) {
+	t, _, err := m.textures(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if t.URL == "" {
+		return nil, skin.ErrNotFound
+	}
+	return m.tex.Texture(ctx, t.URL, t.Metadata.Model == "slim")
+}
+
+// FetchCape returns the player's Mojang cape (also resolves UUIDs).
+func (m *Mojang) FetchCape(ctx context.Context, player string) ([]byte, error) {
+	id, ok := provider.ParseUUID(player)
+	if !ok {
+		var err error
+		if id, err = m.lookupID(ctx, player); err != nil {
+			return nil, err
+		}
+	}
+	_, c, err := m.textures(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if c.URL == "" {
+		return nil, skin.ErrNotFound
+	}
+	return m.tex.Cape(ctx, c.URL)
 }

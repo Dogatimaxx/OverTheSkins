@@ -197,12 +197,12 @@ func (pfp) Prepare(p skintype.Params) (skintype.RenderFunc, error) {
 		return nil, err
 	}
 	return func(s *skin.Skin, _ bool, size int) *image.NRGBA {
-		s = s.Base()
 		const dim = 20
-		c := imgutil.New(dim, dim)
+		k := s.K
+		c := imgutil.New(dim*k, dim*k)
 		legacy := s.Legacy()
 		blit := func(sx, sy, w, h, dx, dy int) {
-			imgutil.Over(c, imgutil.Crop(s.Image, sx, sy, w, h), dx, dy)
+			imgutil.Over(c, imgutil.Crop(s.Image, sx*k, sy*k, w*k, h*k), dx*k, dy*k)
 		}
 		hat := !s.HatFullyOpaque() && o.Hat
 		over := !legacy
@@ -266,13 +266,14 @@ func (pfp) Prepare(p skintype.Params) (skintype.RenderFunc, error) {
 			}
 		}
 
-		for y := 0; y < dim; y++ {
-			for x := 0; x < dim; x++ {
+		for y := 0; y < dim*k; y++ {
+			for x := 0; x < dim*k; x++ {
 				p := c.NRGBAAt(x, y)
 				if p.A == 0 {
 					continue
 				}
-				k := 1 - float64(x+y)*60.0/float64(2*(dim-1))/255
+				// Position in vanilla pixels, so the diagonal shading looks the same at any resolution.
+				k := 1 - (float64(x)+float64(y))/float64(k)*60.0/float64(2*(dim-1))/255
 				p.R, p.G, p.B = uint8(float64(p.R)*k), uint8(float64(p.G)*k), uint8(float64(p.B)*k)
 				c.SetNRGBA(x, y, p)
 			}

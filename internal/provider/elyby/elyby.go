@@ -26,21 +26,49 @@ type ElyBy struct{ api, tex *httpx.Client }
 func (*ElyBy) Name() string { return "elyby" }
 func (*ElyBy) ID() int      { return 2 }
 
-func (e *ElyBy) Fetch(ctx context.Context, player string) (*skin.Skin, error) {
+type textures struct {
+	Skin struct {
+		URL      string `json:"url"`
+		Metadata struct {
+			Model string `json:"model"`
+		} `json:"metadata"`
+	} `json:"SKIN"`
+	Cape struct {
+		URL string `json:"url"`
+	} `json:"CAPE"`
+}
+
+func (e *ElyBy) textures(ctx context.Context, player string) (*textures, error) {
 	b, err := e.api.GetBytes(ctx, baseURL+url.PathEscape(player), 1<<16)
 	if err != nil {
 		return nil, err
 	}
-	var r struct {
-		Skin struct {
-			URL      string `json:"url"`
-			Metadata struct {
-				Model string `json:"model"`
-			} `json:"metadata"`
-		} `json:"SKIN"`
+	var r textures
+	if len(b) == 0 || json.Unmarshal(b, &r) != nil {
+		return nil, skin.ErrNotFound
 	}
-	if len(b) == 0 || json.Unmarshal(b, &r) != nil || r.Skin.URL == "" {
+	return &r, nil
+}
+
+func (e *ElyBy) Fetch(ctx context.Context, player string) (*skin.Skin, error) {
+	r, err := e.textures(ctx, player)
+	if err != nil {
+		return nil, err
+	}
+	if r.Skin.URL == "" {
 		return nil, skin.ErrNotFound
 	}
 	return e.tex.Texture(ctx, r.Skin.URL, r.Skin.Metadata.Model == "slim")
+}
+
+// FetchCape returns the player's Ely.by cape.
+func (e *ElyBy) FetchCape(ctx context.Context, player string) ([]byte, error) {
+	r, err := e.textures(ctx, player)
+	if err != nil {
+		return nil, err
+	}
+	if r.Cape.URL == "" {
+		return nil, skin.ErrNotFound
+	}
+	return e.tex.Cape(ctx, r.Cape.URL)
 }

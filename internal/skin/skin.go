@@ -133,3 +133,16 @@ func ParseModel(m string) *bool {
 	}
 	return nil
 }
+
+// ValidCape reports whether b is a plausible cape texture: a PNG at least 22x17
+// and no larger than MaxDimension.
+func ValidCape(b []byte) bool {
+	if len(b) > MaxBytes {
+		return false
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(b))
+	if err != nil {
+		return false
+	}
+	return cfg.Width >= 22 && cfg.Height >= 17 && cfg.Width <= MaxDimension && cfg.Height <= MaxDimension
+}

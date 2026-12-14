@@ -72,6 +72,26 @@ func (s *Site) FetchTextureID(ctx context.Context, tid string) (*skin.Skin, erro
 	return s.ygg.FetchTextureID(ctx, tid)
 }
 
+// FetchCape reads the "cape" hash of the CustomSkinAPI answer, then the Yggdrasil profile.
+func (s *Site) FetchCape(ctx context.Context, player string) ([]byte, error) {
+	if s == nil {
+		return nil, skin.ErrNotFound
+	}
+	b, err := s.api.GetBytes(ctx, s.root+"/csl/"+url.PathEscape(player)+".json", 1<<16)
+	if err != nil && !isNotFound(err) {
+		return nil, err
+	}
+	if err == nil {
+		var r struct {
+			Cape *string `json:"cape"`
+		}
+		if json.Unmarshal(b, &r) == nil && r.Cape != nil && isHex(*r.Cape) {
+			return s.tex.Cape(ctx, s.root+"/csl/textures/"+*r.Cape)
+		}
+	}
+	return s.ygg.FetchCape(ctx, player)
+}
+
 func isNotFound(err error) bool { return err == skin.ErrNotFound }
 
 func (s *Site) fetchCSL(ctx context.Context, player string) (*skin.Skin, error) {

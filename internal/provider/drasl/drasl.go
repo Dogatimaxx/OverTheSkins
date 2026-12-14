@@ -24,6 +24,10 @@ func (p *Drasl) FetchUUID(ctx context.Context, id string) (*skin.Skin, error) {
 	return p.c.FetchUUID(ctx, id)
 }
 
+func (p *Drasl) FetchCape(ctx context.Context, player string) ([]byte, error) {
+	return p.c.FetchCape(ctx, player)
+}
+
 func (p *Drasl) Fetch(ctx context.Context, player string) (*skin.Skin, error) {
 	return p.c.Fetch(ctx, player)
 }

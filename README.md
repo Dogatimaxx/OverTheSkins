@@ -20,6 +20,10 @@ GET /{username}/{size}                    shorthand for avatar
 GET /3d/{username}                        interactive 3D viewer (?animation=walk|run|idle|wave|fly|crouch|none, rotate=false, bg=transparent|RRGGBB)
 GET /skin/{username}                      raw texture, X-Skin-Model: slim|classic
 GET /download/{username}                  raw texture as a file
+GET /cape/{username}                      raw cape texture (404 when none; 3D viewer shows it, ?cape=false hides it)
+GET /capefront/{username}[/{size}]        the outside of the cape as an image
+GET /providers                            sources with priority digit, capabilities and recent health
+GET /metrics                              Prometheus metrics
 GET /health
 ```
 
@@ -53,7 +57,14 @@ Responses carry `Cache-Control` and `ETag` (304 on match). Limits: 120 requests/
 | `RENDER_MAX_CONCURRENCY` | CPU count |
 | `RENDER_MAX_QUEUE` | 16 x concurrency |
 | `DRASL_URL` (base URL of your Drasl instance; Drasl is disabled when unset) | unset |
+| `EXTRA_BLESSING_SITES` (up to two more Blessing Skin server URLs, comma separated; priority 8 and 9, added last) | unset |
+| `CACHE_DIR` (persistent cache, empty = memory only) | `cache` (`/data/cache` in Docker, a volume) |
+| `CACHE_MAX_MB` (oldest entries are deleted above this) | `512` |
+| `PROVIDER_STAGGER_MS` (head start before the next source is asked too) | `300` |
+| `LOG_FORMAT` (`json` for structured logs) | text |
 | `TRUST_PROXY` (use rightmost `X-Forwarded-For`) | `true` |
+
+Lookups: sources are asked in priority order, but the next one is also started after `PROVIDER_STAGGER_MS`, or at once when the previous says "not found". The first source in order that has a skin wins, so the answer is the same as asking one by one, only faster. Results are kept in memory (10 minutes for skins, 2 for misses) and on disk; when every source is down, an older copy on disk is served instead of an error.
 
 ## Adding a provider
 

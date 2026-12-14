@@ -31,6 +31,13 @@ type UUIDProvider interface {
 	FetchUUID(ctx context.Context, id string) (*skin.Skin, error)
 }
 
+// CapeProvider is implemented by sources that can also serve the player's cape
+// as PNG bytes. FetchCape returns skin.ErrNotFound when the player has none.
+type CapeProvider interface {
+	Provider
+	FetchCape(ctx context.Context, player string) ([]byte, error)
+}
+
 // ParseUUID accepts a UUID with or without dashes and returns 32 lowercase hex digits.
 func ParseUUID(s string) (string, bool) {
 	if len(s) == 36 {

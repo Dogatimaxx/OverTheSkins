@@ -26,6 +26,10 @@ func (p *LittleSkin) FetchTextureID(ctx context.Context, tid string) (*skin.Skin
 	return p.c.FetchTextureID(ctx, tid)
 }
 
+func (p *LittleSkin) FetchCape(ctx context.Context, player string) ([]byte, error) {
+	return p.c.FetchCape(ctx, player)
+}
+
 func (p *LittleSkin) Fetch(ctx context.Context, player string) (*skin.Skin, error) {
 	return p.c.Fetch(ctx, player)
 }

@@ -39,7 +39,7 @@ const html = `<!DOCTYPE html>
 <body>
 <canvas id="viewer" aria-label="3D skin viewer. Drag to rotate, scroll to zoom."></canvas>
 <div id="status" role="status">Loading skin…</div>
-<script src="https://cdn.jsdelivr.net/npm/skinview3d@3.4.2/bundles/skinview3d.bundle.js" integrity="sha384-IpD3xE/jsAa6T7+6PYhg/3FZ+8dAqrFryxJsRs3pCgIYC9b7rUZZbvSMOI1aoQkb" crossorigin="anonymous"></script>
+<script src="/skinview3d.bundle.js"></script>
 <script>
 (async () => {
   const status = document.getElementById("status");
@@ -83,6 +83,16 @@ const html = `<!DOCTYPE html>
     await viewer.loadSkin(url, { model });
     URL.revokeObjectURL(url);
     status.remove();
+    if (params.get("cape") !== "false") {
+      try {
+        const cres = await fetch("/cape/" + encoded + (priority ? "?priority=" + encodeURIComponent(priority) : ""));
+        if (cres.ok) {
+          const curl = URL.createObjectURL(await cres.blob());
+          await viewer.loadCape(curl);
+          URL.revokeObjectURL(curl);
+        }
+      } catch {}
+    }
   } catch { status.textContent = "Skin not found"; }
 })();
 </script>
