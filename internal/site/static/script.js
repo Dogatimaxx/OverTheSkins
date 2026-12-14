@@ -21,8 +21,9 @@
   ];
   const IMG = TYPES.map(t => t.id);
   const ISO = ["3dpfp", "isohead", "isobust", "isobody"];
-  const BODYLIKE = ["body", "mini", "drops"];
-  const LAYERED = [...ISO, "mini", "drops"];
+  const BODYLIKE = ["bust", "body", "mini", "drops"];
+  const AAABLE = [...ISO, "mini", "drops"];
+  const LAYERED = [...AAABLE, "bust", "body"];
   const LAYERS = ["hat", "jacket", "sleeves", "pants", "lsleeve", "rsleeve", "lpants", "rpants"];
 
   const PARAMS = [
@@ -36,7 +37,7 @@
     { name: "yaw", kind: "num", min: -360, max: 360, types: ISO, vals: "-360 to 360", doc: "Camera rotation around the figure." },
     { name: "pitch", kind: "num", min: -90, max: 90, types: ISO, vals: "-90 to 90", doc: "Camera tilt." },
     { name: "layers", kind: "layers", types: LAYERED, vals: LAYERS.join(", "), doc: "Set to 0 to hide that skin layer." },
-    { name: "aa", kind: "sel", opts: ["off", "1", "2", "3", "4"], types: LAYERED, vals: "off, 1 to 4", doc: "Anti-aliasing level." },
+    { name: "aa", kind: "sel", opts: ["off", "1", "2", "3", "4"], types: AAABLE, vals: "off, 1 to 4", doc: "Anti-aliasing level." },
     { name: "priority", kind: "global", types: ["all"], vals: "digits, e.g. 213", doc: "Source order: 1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix. Unlisted sources follow as fallbacks." },
     { name: "default", kind: "global", types: ["all"], vals: "404", doc: "Return 404 for unknown players instead of the Steve skin." },
   ];

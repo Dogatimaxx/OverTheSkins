@@ -26,6 +26,14 @@ func part(s *skin.Skin, x, y, w, h, hx, hy int) *image.NRGBA {
 	return p
 }
 
+// on keeps an overlay coordinate when the layer is enabled, else moves it out of range so part skips it.
+func on(enabled bool, x int) int {
+	if enabled {
+		return x
+	}
+	return 1 << 20
+}
+
 // hatX returns the head overlay x, or an out-of-range value to skip it when the
 // overlay is a legacy opaque-black artifact that would black out the face.
 func hatX(s *skin.Skin, x int) int {
@@ -58,8 +66,12 @@ func (body) Prepare(p skintype.Params) (skintype.RenderFunc, error) {
 	if err != nil {
 		return nil, err
 	}
+	layers, err := p.Layers()
+	if err != nil {
+		return nil, err
+	}
 	return func(s *skin.Skin, slim bool, size int) *image.NRGBA {
-		img := buildBody(s, size, !back, slim)
+		img := buildBody(s, size, !back, slim, layers)
 		if mirror {
 			img = imgutil.FlipH(img)
 		}
@@ -67,7 +79,7 @@ func (body) Prepare(p skintype.Params) (skintype.RenderFunc, error) {
 	}, nil
 }
 
-func buildBody(s *skin.Skin, size int, front, slim bool) *image.NRGBA {
+func buildBody(s *skin.Skin, size int, front, slim bool, o skintype.Layers) *image.NRGBA {
 	is64 := s.Image.Bounds().Dy() == 64
 	c := imgutil.New(16, 32)
 	aw := 4
@@ -81,18 +93,18 @@ func buildBody(s *skin.Skin, size int, front, slim bool) *image.NRGBA {
 		return b
 	}
 
-	imgutil.Over(c, part(s, pick(8, 24), 8, 8, 8, hatX(s, pick(40, 56)), 8), 4, 0)
-	imgutil.Over(c, part(s, pick(20, 32), 20, 8, 12, pick(20, 32), 36), 4, 8)
+	imgutil.Over(c, part(s, pick(8, 24), 8, 8, 8, on(o.Hat, hatX(s, pick(40, 56))), 8), 4, 0)
+	imgutil.Over(c, part(s, pick(20, 32), 20, 8, 12, on(o.Jacket, pick(20, 32)), 36), 4, 8)
 
 	armOff := 0
 	if slim {
 		armOff = 1
 	}
 	if front {
-		right := part(s, 44, 20, aw, 12, 44, 36)
+		right := part(s, 44, 20, aw, 12, on(o.RightSleeve, 44), 36)
 		var left *image.NRGBA
 		if is64 {
-			left = part(s, 36, 52, aw, 12, 52, 52)
+			left = part(s, 36, 52, aw, 12, on(o.LeftSleeve, 52), 52)
 		} else {
 			left = imgutil.FlipH(right)
 		}
@@ -104,10 +116,10 @@ func buildBody(s *skin.Skin, size int, front, slim bool) *image.NRGBA {
 		if slim {
 			rx, rhx, lx, lhx = 51, 51, 43, 59
 		}
-		rightBack := part(s, rx, 20, aw, 12, rhx, 36)
+		rightBack := part(s, rx, 20, aw, 12, on(o.RightSleeve, rhx), 36)
 		var leftBack *image.NRGBA
 		if is64 {
-			leftBack = part(s, lx, 52, aw, 12, lhx, 52)
+			leftBack = part(s, lx, 52, aw, 12, on(o.LeftSleeve, lhx), 52)
 		} else {
 			leftBack = imgutil.FlipH(rightBack)
 		}
@@ -116,20 +128,20 @@ func buildBody(s *skin.Skin, size int, front, slim bool) *image.NRGBA {
 	}
 
 	if front {
-		rl := part(s, 4, 20, 4, 12, 4, 36)
+		rl := part(s, 4, 20, 4, 12, on(o.RightPants, 4), 36)
 		var ll *image.NRGBA
 		if is64 {
-			ll = part(s, 20, 52, 4, 12, 4, 52)
+			ll = part(s, 20, 52, 4, 12, on(o.LeftPants, 4), 52)
 		} else {
 			ll = imgutil.FlipH(rl)
 		}
 		imgutil.Over(c, rl, 4, 20)
 		imgutil.Over(c, ll, 8, 20)
 	} else {
-		rl := part(s, 12, 20, 4, 12, 12, 36)
+		rl := part(s, 12, 20, 4, 12, on(o.RightPants, 12), 36)
 		var ll *image.NRGBA
 		if is64 {
-			ll = part(s, 28, 52, 4, 12, 12, 52)
+			ll = part(s, 28, 52, 4, 12, on(o.LeftPants, 12), 52)
 		} else {
 			ll = imgutil.FlipH(rl)
 		}
@@ -145,11 +157,23 @@ type bust struct{}
 
 func (bust) Name() string     { return "bust" }
 func (bust) DefaultSize() int { return 100 }
-func (bust) Prepare(skintype.Params) (skintype.RenderFunc, error) {
+func (bust) Prepare(p skintype.Params) (skintype.RenderFunc, error) {
+	back, mirror, err := p.ViewMirror()
+	if err != nil {
+		return nil, err
+	}
+	layers, err := p.Layers()
+	if err != nil {
+		return nil, err
+	}
 	return func(s *skin.Skin, slim bool, size int) *image.NRGBA {
-		full := buildBody(s, 160, true, slim)
+		full := buildBody(s, 160, !back, slim, layers)
 		top := imgutil.Crop(full, 0, 0, full.Bounds().Dx(), full.Bounds().Dy()/2)
-		return imgutil.Nearest(top, size, size)
+		img := imgutil.Nearest(top, size, size)
+		if mirror {
+			img = imgutil.FlipH(img)
+		}
+		return img
 	}, nil
 }
 
