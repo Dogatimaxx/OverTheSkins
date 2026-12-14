@@ -110,39 +110,58 @@ func raster(v [3]vertex, color []byte, zbuf []float64, w, h int, tex *texture, s
 		return
 	}
 	inv := 1 / area
+	// Barycentric weights are linear in the pixel position: precompute the per-pixel
+	// steps once per triangle instead of redoing the cross products for every pixel.
+	dw0x, dw1x := -(c.sy-b.sy)*inv, -(a.sy-c.sy)*inv
+	ua, ub, uc := a.u*a.iw, b.u*b.iw, c.u*c.iw
+	va, vb, vc := a.v*a.iw, b.v*b.iw, c.v*c.iw
+	fn := float64(tex.n)
+	nmax := tex.n - 1
 	for y := minY; y <= maxY; y++ {
 		py := float64(y) + 0.5
-		for x := minX; x <= maxX; x++ {
-			px := float64(x) + 0.5
-			w0 := ((b.sx-px)*(c.sy-py) - (b.sy-py)*(c.sx-px)) * inv
-			w1 := ((c.sx-px)*(a.sy-py) - (c.sy-py)*(a.sx-px)) * inv
+		px := float64(minX) + 0.5
+		w0 := ((b.sx-px)*(c.sy-py) - (b.sy-py)*(c.sx-px)) * inv
+		w1 := ((c.sx-px)*(a.sy-py) - (c.sy-py)*(a.sx-px)) * inv
+		row := y * w
+		for x := minX; x <= maxX; x, w0, w1 = x+1, w0+dw0x, w1+dw1x {
 			w2 := 1 - w0 - w1
 			if (w0 < 0 || w1 < 0 || w2 < 0) && (w0 > 0 || w1 > 0 || w2 > 0) {
 				continue
 			}
 			z := w0*a.z + w1*b.z + w2*c.z
-			zi := y*w + x
+			zi := row + x
 			if z >= zbuf[zi] {
 				continue
 			}
-			iw := w0*a.iw + w1*b.iw + w2*c.iw
-			u := (w0*a.u*a.iw + w1*b.u*b.iw + w2*c.u*c.iw) / iw
-			vv := (w0*a.v*a.iw + w1*b.v*b.iw + w2*c.v*c.iw) / iw
-			tr, tg, tb, ta := tex.sample(u, vv)
-			if mask && ta < 128 {
+			rw := 1 / (w0*a.iw + w1*b.iw + w2*c.iw)
+			u := (w0*ua + w1*ub + w2*uc) * rw
+			vv := (w0*va + w1*vb + w2*vc) * rw
+			tx := min(max(int(u*fn), 0), nmax)
+			ty := min(max(int(vv*fn), 0), nmax)
+			ti := (ty*tex.n + tx) * 4
+			p := tex.pix[ti : ti+4 : ti+4]
+			if mask && p[3] < 128 {
 				continue
 			}
 			zbuf[zi] = z
 			ci := zi * 4
-			color[ci] = clamp8(float64(tr) * shade)
-			color[ci+1] = clamp8(float64(tg) * shade)
-			color[ci+2] = clamp8(float64(tb) * shade)
+			color[ci] = clamp8(float64(p[0]) * shade)
+			color[ci+1] = clamp8(float64(p[1]) * shade)
+			color[ci+2] = clamp8(float64(p[2]) * shade)
 			color[ci+3] = 255
 		}
 	}
 }
 
-func clamp8(f float64) byte { return byte(math.Max(0, math.Min(255, f))) }
+func clamp8(f float64) byte {
+	if f <= 0 {
+		return 0
+	}
+	if f >= 255 {
+		return 255
+	}
+	return byte(f)
+}
 
 // ---- linear algebra ----
 
