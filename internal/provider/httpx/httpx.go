@@ -133,14 +133,7 @@ func (c *Client) GetBytes(ctx context.Context, url string, limit int64) ([]byte,
 		return nil, err
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil {
-		return nil, unavailable(c.name, err.Error())
-	}
-	if int64(len(b)) > limit {
-		return nil, errors.New("response too large")
-	}
-	return b, nil
+	return c.readCapped(resp.Body, limit)
 }
 
 // Texture downloads and validates a skin PNG. A bad texture means "no skin" from this source.
@@ -184,7 +177,12 @@ func (c *Client) Do(req *http.Request, limit int64) ([]byte, error) {
 		return nil, skin.ErrNotFound
 	}
 	c.record(true)
-	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	return c.readCapped(resp.Body, limit)
+}
+
+// readCapped reads a body of at most limit bytes.
+func (c *Client) readCapped(body io.Reader, limit int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(body, limit+1))
 	if err != nil {
 		return nil, unavailable(c.name, err.Error())
 	}

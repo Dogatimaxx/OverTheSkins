@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -226,20 +227,7 @@ func badRequest(w http.ResponseWriter, msg string) { http.Error(w, msg, http.Sta
 func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, rd skintype.Renderer, player, sizeSeg, priority string) {
 	q := r.URL.Query()
 
-	size := rd.DefaultSize()
-	if sizeSeg != "" {
-		n, err := strconv.Atoi(strings.TrimSuffix(sizeSeg, ".png"))
-		if err != nil {
-			n = 0
-		}
-		size = n
-	} else if raw := q.Get("size"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil {
-			n = 0
-		}
-		size = n
-	}
+	size := parseSize(q, sizeSeg, rd.DefaultSize())
 	if size < minSize || size > maxSize {
 		badRequest(w, "Size must be between 8 and 512.")
 		return
@@ -267,33 +255,8 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, rd skintype.
 		return
 	}
 
-	smooth := false
-	if sm, ok := rd.(skintype.Smooth); ok {
-		smooth = sm.Smooth()
-	}
 	data, err := s.sched.run(r.Context(), key, func() ([]byte, error) {
-		// ?model wins, then the source's metadata, then the texture itself.
-		slim := sk.Slim || sk.LooksSlim()
-		if m := skin.ParseModel(q.Get("model")); m != nil {
-			slim = *m
-		}
-		renderSize := size
-		if smooth && scale > 1 {
-			renderSize = int(min(2048, float64(size)*scale+0.999))
-		}
-		img := render(sk, slim, renderSize)
-		cw, ch := img.Bounds().Dx(), img.Bounds().Dy()
-		if smooth {
-			cw, ch = max(size, 64), max(size, 64)
-		}
-		if scale != 1 || dx != 0 || dy != 0 || cw != img.Bounds().Dx() || ch != img.Bounds().Dy() {
-			img = imgutil.Reframe(img, cw, ch, scale, dx, dy, smooth)
-		}
-		var buf bytes.Buffer
-		if err := png.Encode(&buf, img); err != nil {
-			return nil, err
-		}
-		return buf.Bytes(), nil
+		return renderPNG(rd, render, sk, q.Get("model"), size, scale, dx, dy)
 	})
 	switch {
 	case errors.Is(err, errBusy):
@@ -358,4 +321,49 @@ func parseFrame(get func(string) string) (scale float64, dx, dy int, err error) 
 	}
 	dy, err = off("y")
 	return
+}
+
+// parseSize reads the size from the path segment (/avatar/name/128.png) or ?size=; 0 when invalid.
+func parseSize(q url.Values, sizeSeg string, def int) int {
+	raw := q.Get("size")
+	if sizeSeg != "" {
+		raw = strings.TrimSuffix(sizeSeg, ".png")
+	} else if raw == "" {
+		return def
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// renderPNG draws and frames one image and encodes it. ?model wins over the source's
+// metadata, which wins over the texture itself.
+func renderPNG(rd skintype.Renderer, render skintype.RenderFunc, sk *skin.Skin, model string, size int, scale float64, dx, dy int) ([]byte, error) {
+	smooth := false
+	if sm, ok := rd.(skintype.Smooth); ok {
+		smooth = sm.Smooth()
+	}
+	slim := sk.Slim || sk.LooksSlim()
+	if m := skin.ParseModel(model); m != nil {
+		slim = *m
+	}
+	renderSize := size
+	if smooth && scale > 1 {
+		renderSize = int(min(2048, float64(size)*scale+0.999))
+	}
+	img := render(sk, slim, renderSize)
+	cw, ch := img.Bounds().Dx(), img.Bounds().Dy()
+	if smooth {
+		cw, ch = max(size, 64), max(size, 64)
+	}
+	if scale != 1 || dx != 0 || dy != 0 || cw != img.Bounds().Dx() || ch != img.Bounds().Dy() {
+		img = imgutil.Reframe(img, cw, ch, scale, dx, dy, smooth)
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }

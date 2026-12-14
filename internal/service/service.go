@@ -289,12 +289,12 @@ var errSkip = errors.New("provider skipped")
 // the next provider is also started after s.stagger, or at once when the previous
 // one answered "not found". The first provider in order that has a result wins,
 // so the answer is the same as asking them one by one, only faster.
-func (s *Service) race(ctx context.Context, order []provider.Provider, call func(context.Context, provider.Provider) (any, error)) (val any, idx int, unavailable bool) {
+func race[T any](ctx context.Context, s *Service, order []provider.Provider, call func(context.Context, provider.Provider) (T, error)) (val T, idx int, unavailable bool) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	n := len(order)
 	type res struct {
-		val any
+		val T
 		err error
 	}
 	results := make([]chan res, n)
@@ -356,22 +356,24 @@ func (s *Service) race(ctx context.Context, order []provider.Provider, call func
 		select {
 		case r = <-results[i]:
 		case <-ctx.Done():
-			return nil, -1, true
+			var zero T
+			return zero, -1, true
 		}
-		if r.err == nil && r.val != nil {
+		if r.err == nil {
 			return r.val, i, unavailable
 		}
 		if r.err != nil && !errors.Is(r.err, skin.ErrNotFound) && !errors.Is(r.err, errSkip) {
 			unavailable = true
 		}
 	}
-	return nil, -1, unavailable
+	var zero T
+	return zero, -1, unavailable
 }
 
 func (s *Service) query(ctx context.Context, player string, order []provider.Provider) (Result, bool) {
 	id, isUUID := provider.ParseUUID(player)
 	tid, isTID := provider.ParseTextureID(player)
-	val, i, unavailable := s.race(ctx, order, func(ctx context.Context, p provider.Provider) (any, error) {
+	sk, i, unavailable := race(ctx, s, order, func(ctx context.Context, p provider.Provider) (*skin.Skin, error) {
 		var sk *skin.Skin
 		var err error
 		switch {
@@ -399,7 +401,7 @@ func (s *Service) query(ctx context.Context, player string, order []provider.Pro
 		sk.Source = p.Name()
 		return sk, nil
 	})
-	if sk, ok := val.(*skin.Skin); ok && i >= 0 {
+	if i >= 0 {
 		return Result{Status: Found, Skin: sk}, unavailable
 	}
 	if unavailable {
@@ -412,18 +414,18 @@ func (s *Service) queryCape(ctx context.Context, player string, order []provider
 	if _, isTID := provider.ParseTextureID(player); isTID {
 		return Result{Status: NotFound}, false
 	}
-	val, i, unavailable := s.race(ctx, order, func(ctx context.Context, p provider.Provider) (any, error) {
+	b, i, unavailable := race(ctx, s, order, func(ctx context.Context, p provider.Provider) ([]byte, error) {
 		cp, ok := p.(provider.CapeProvider)
 		if !ok {
 			return nil, errSkip
 		}
 		b, err := cp.FetchCape(ctx, player)
-		if err != nil {
-			return nil, err
+		if err == nil && len(b) == 0 {
+			err = skin.ErrNotFound
 		}
-		return b, nil
+		return b, err
 	})
-	if b, ok := val.([]byte); ok && i >= 0 {
+	if i >= 0 {
 		return Result{Status: Found, Cape: b}, unavailable
 	}
 	if unavailable {

@@ -4,6 +4,7 @@ package iso
 import (
 	"image"
 	"math"
+	"sync"
 
 	"github.com/overtheskins/overtheskins/internal/skin"
 	"github.com/overtheskins/overtheskins/internal/skintype"
@@ -107,11 +108,9 @@ func render(s *skin.Skin, size int, slim bool, azimDeg, elevDeg float64, m mode,
 		proj = perspective(fov, float64(w)/float64(h), 0.1, 1000)
 	}
 
-	color := make([]byte, w*h*4)
-	zbuf := make([]float64, w*h)
-	for i := range zbuf {
-		zbuf[i] = math.Inf(1)
-	}
+	bufs := getBuffers(w * h)
+	defer bufPool.Put(bufs)
+	color, zbuf := bufs.color, bufs.z
 	light := norm(vec{-0.45, 0.85, 0.55})
 	const amb, dif = 0.5, 0.55
 
@@ -171,4 +170,27 @@ func render(s *skin.Skin, size int, slim bool, azimDeg, elevDeg float64, m mode,
 		}
 	}
 	return img
+}
+
+// buffers are the per-render supersampled colour and depth planes, reused between renders.
+type buffers struct {
+	color []byte
+	z     []float32
+}
+
+var bufPool sync.Pool
+
+// getBuffers returns cleared buffers for n pixels: transparent colour, infinite depth.
+func getBuffers(n int) *buffers {
+	b, _ := bufPool.Get().(*buffers)
+	if b == nil || cap(b.z) < n {
+		b = &buffers{color: make([]byte, n*4), z: make([]float32, n)}
+	}
+	b.color, b.z = b.color[:n*4], b.z[:n]
+	clear(b.color)
+	inf := float32(math.Inf(1))
+	for i := range b.z {
+		b.z[i] = inf
+	}
+	return b
 }

@@ -1,7 +1,9 @@
 package iso
 
 import (
+	"image"
 	"math"
+	"sync"
 
 	"github.com/overtheskins/overtheskins/internal/skin"
 )
@@ -35,6 +37,9 @@ type texture struct {
 
 func newTexture(s *skin.Skin) *texture {
 	n := 64 * s.K
+	if b := s.Image.Bounds(); b.Min == (image.Point{}) && b.Dx() == n && b.Dy() == n && s.Image.Stride == n*4 {
+		return &texture{n: n, pix: s.Image.Pix} // already the square layout: read in place
+	}
 	t := &texture{n: n, pix: make([]byte, n*n*4)}
 	b := s.Image.Bounds()
 	for y := 0; y < min(b.Dy(), n); y++ {
@@ -56,8 +61,26 @@ func (t *texture) sample(u, v float64) (r, g, b, a byte) {
 
 func clampInt(v, lo, hi int) int { return max(lo, min(hi, v)) }
 
-// box builds a box mesh whose face UVs come from a Minecraft skin atlas region.
+type boxKey struct {
+	size, tex [3]float64
+	origin    [2]float64
+	keep      float64
+}
+
+var boxMemo sync.Map // boxKey -> *geometry; meshes are read-only once built
+
+// box returns the (shared, read-only) box mesh whose face UVs come from a Minecraft skin atlas region.
 func box(size [3]float64, origin [2]float64, tex [3]float64, keep float64) *geometry {
+	k := boxKey{size, tex, origin, keep}
+	if g, ok := boxMemo.Load(k); ok {
+		return g.(*geometry)
+	}
+	g := buildBox(size, origin, tex, keep)
+	boxMemo.Store(k, g)
+	return g
+}
+
+func buildBox(size [3]float64, origin [2]float64, tex [3]float64, keep float64) *geometry {
 	a, b, c := size[0]/2, size[1]/2, size[2]/2
 	u0, v0 := origin[0], origin[1]
 	tw, th, td := tex[0], tex[1], tex[2]
@@ -98,7 +121,7 @@ func box(size [3]float64, origin [2]float64, tex [3]float64, keep float64) *geom
 
 type vertex struct{ sx, sy, z, iw, u, v float64 }
 
-func raster(v [3]vertex, color []byte, zbuf []float64, w, h int, tex *texture, shade float64, mask bool) {
+func raster(v [3]vertex, color []byte, zbuf []float32, w, h int, tex *texture, shade float64, mask bool) {
 	a, b, c := v[0], v[1], v[2]
 	minX := clampInt(int(math.Floor(math.Min(a.sx, math.Min(b.sx, c.sx)))), 0, w-1)
 	maxX := clampInt(int(math.Ceil(math.Max(a.sx, math.Max(b.sx, c.sx)))), 0, w-1)
@@ -128,7 +151,7 @@ func raster(v [3]vertex, color []byte, zbuf []float64, w, h int, tex *texture, s
 			if (w0 < 0 || w1 < 0 || w2 < 0) && (w0 > 0 || w1 > 0 || w2 > 0) {
 				continue
 			}
-			z := w0*a.z + w1*b.z + w2*c.z
+			z := float32(w0*a.z + w1*b.z + w2*c.z)
 			zi := row + x
 			if z >= zbuf[zi] {
 				continue

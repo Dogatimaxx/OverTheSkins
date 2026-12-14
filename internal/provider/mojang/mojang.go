@@ -9,12 +9,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/overtheskins/overtheskins/internal/cache"
 	"github.com/overtheskins/overtheskins/internal/provider"
 	"github.com/overtheskins/overtheskins/internal/provider/httpx"
 	"github.com/overtheskins/overtheskins/internal/skin"
 )
 
 const (
+	idTTL      = 10 * time.Minute
 	lookupURL  = "https://api.mojang.com/users/profiles/minecraft/"
 	profileURL = "https://sessionserver.mojang.com/session/minecraft/profile/"
 )
@@ -23,10 +25,14 @@ func init() {
 	provider.Register(&Mojang{
 		api: httpx.New("Mojang", 10*time.Second, ""),
 		tex: httpx.New("Mojang textures", 15*time.Second, ""),
+		ids: cache.New[string](20000, nil),
 	})
 }
 
-type Mojang struct{ api, tex *httpx.Client }
+type Mojang struct {
+	api, tex *httpx.Client
+	ids      *cache.Cache[string] // lowercase username -> UUID, saves a round trip when a skin is refetched
+}
 
 func (*Mojang) Name() string { return "mojang" }
 func (*Mojang) ID() int      { return 1 }
@@ -39,6 +45,10 @@ type texture struct {
 }
 
 func (m *Mojang) lookupID(ctx context.Context, player string) (string, error) {
+	key := strings.ToLower(player)
+	if id, ok := m.ids.Get(key); ok {
+		return id, nil
+	}
 	var prof struct {
 		ID string `json:"id"`
 	}
@@ -49,6 +59,7 @@ func (m *Mojang) lookupID(ctx context.Context, player string) (string, error) {
 	if json.Unmarshal(b, &prof) != nil || prof.ID == "" {
 		return "", skin.ErrNotFound
 	}
+	m.ids.Set(key, prof.ID, idTTL)
 	return prof.ID, nil
 }
 
