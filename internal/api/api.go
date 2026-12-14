@@ -22,6 +22,7 @@ import (
 	"github.com/overtheskins/overtheskins/internal/provider"
 	"github.com/overtheskins/overtheskins/internal/ratelimit"
 	"github.com/overtheskins/overtheskins/internal/service"
+	"github.com/overtheskins/overtheskins/internal/site"
 	"github.com/overtheskins/overtheskins/internal/skin"
 	"github.com/overtheskins/overtheskins/internal/skintype"
 )
@@ -54,7 +55,15 @@ func New(cfg config.Config, svc *service.Service) http.Handler {
 		sched:   newScheduler(cfg.RenderConcurrency, cfg.RenderMaxQueue),
 	}
 	m := http.NewServeMux()
-	m.HandleFunc("GET /{$}", s.index)
+	m.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		if site.WantsHTML(r) {
+			site.Serve(w, r, "index.html")
+			return
+		}
+		s.index(w, r)
+	})
+	m.HandleFunc("GET /styles.css", func(w http.ResponseWriter, r *http.Request) { site.Serve(w, r, "styles.css") })
+	m.HandleFunc("GET /script.js", func(w http.ResponseWriter, r *http.Request) { site.Serve(w, r, "script.js") })
 	m.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, map[string]string{"status": "ok"})
 	})
