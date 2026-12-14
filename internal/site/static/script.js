@@ -2,7 +2,7 @@
 /* OverTheSkins docs + playground. Vanilla JS, no dependencies. */
 (() => {
   const PLAYER = "MegalodonUwU"; // default preview player
-  const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
+  const NAME_RE = /^[\p{L}\p{N}\-_.!$%^&*()\[\]:;]{1,32}$/u; // letters of any script, as the API accepts
   let player = PLAYER;
   const DEFAULT_BASE = ""; // "" = same origin as this page. Override with ?api=https://host or the header field.
 
@@ -358,7 +358,7 @@
     const { fetchUrl } = snippets();
     const t0 = performance.now();
     const setStatus = (msg, err) => { status.textContent = msg; status.classList.toggle("err", !!err); };
-    if (!NAME_RE.test(state.user)) { setStatus("Player names are 1 to 16 letters, digits or underscores.", true); return; }
+    if (!NAME_RE.test(state.user)) { setStatus("Player names are 1 to 32 letters (any language), digits or _ - . characters.", true); return; }
 
     if (state.type === "3d") {
       out.hidden = true; out3d.hidden = false;

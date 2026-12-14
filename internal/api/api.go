@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"unicode/utf8"
 	"strconv"
 	"strings"
 	"time"
@@ -27,7 +28,7 @@ import (
 	"github.com/overtheskins/overtheskins/internal/skintype"
 )
 
-var usernameRe = regexp.MustCompile(`^[\p{L}0-9\-_.!$%^&*()\[\]:;]+$`)
+var usernameRe = regexp.MustCompile(`^[\p{L}\p{N}\-_.!$%^&*()\[\]:;]+$`)
 
 const (
 	minSize, maxSize   = 8, 512
@@ -151,7 +152,7 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request, t any, player, sizeSeg string) {
-	if !usernameRe.MatchString(player) {
+	if utf8.RuneCountInString(player) > 32 || !usernameRe.MatchString(player) {
 		http.Error(w, "Invalid username.", http.StatusBadRequest)
 		return
 	}
