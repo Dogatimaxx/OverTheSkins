@@ -99,7 +99,7 @@ func (s *Server) serveCapeFront(w http.ResponseWriter, r *http.Request, player, 
 		return
 	}
 	sum := sha256.Sum256(buf.Bytes())
-	img := rendered{buf.Bytes(), `"` + hex.EncodeToString(sum[:8]) + `"`}
+	img := rendered{buf.Bytes(), `"` + hex.EncodeToString(sum[:8]) + `"`, nil}
 	s.renders.Set(key, img, 5*time.Minute)
 	writeImage(w, r, img, false)
 }

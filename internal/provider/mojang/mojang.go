@@ -9,24 +9,38 @@ import (
 	"strings"
 	"time"
 
+	"github.com/overtheskins/overtheskins/internal/cache"
 	"github.com/overtheskins/overtheskins/internal/provider"
 	"github.com/overtheskins/overtheskins/internal/provider/httpx"
 	"github.com/overtheskins/overtheskins/internal/skin"
 )
 
 const (
+	idTTL      = 10 * time.Minute
 	lookupURL  = "https://api.mojang.com/users/profiles/minecraft/"
 	profileURL = "https://sessionserver.mojang.com/session/minecraft/profile/"
 )
 
 func init() {
 	provider.Register(&Mojang{
-		api: httpx.New("Mojang", 10*time.Second, ""),
-		tex: httpx.New("Mojang textures", 15*time.Second, ""),
+		api:  httpx.New("Mojang", 10*time.Second, ""),
+		tex:  httpx.New("Mojang textures", 15*time.Second, ""),
+		ids:  cache.New[string](20000, nil),
+		prof: cache.New[profile](20000, nil),
 	})
 }
 
-type Mojang struct{ api, tex *httpx.Client }
+type Mojang struct {
+	api, tex *httpx.Client
+	ids      *cache.Cache[string] // lowercase username -> UUID, saves a round trip when a skin is refetched
+	flight   flights
+	prof     *cache.Cache[profile] // UUID -> textures; the skin and cape lookups of one player share one session request
+}
+
+// profile is the parsed textures property of a session profile.
+type profile struct{ skin, cape texture }
+
+const profileTTL = 60 * time.Second // the session server rate-limits per profile, so don't ask twice in a minute
 
 func (*Mojang) Name() string { return "mojang" }
 func (*Mojang) ID() int      { return 1 }
@@ -39,21 +53,53 @@ type texture struct {
 }
 
 func (m *Mojang) lookupID(ctx context.Context, player string) (string, error) {
-	var prof struct {
-		ID string `json:"id"`
+	key := strings.ToLower(player)
+	if id, ok := m.ids.Get(key); ok {
+		return id, nil
 	}
-	b, err := m.api.GetBytes(ctx, lookupURL+url.PathEscape(player), 1<<16)
+	v, err := m.flight.do(ctx, "n:"+key, func(ctx context.Context) (any, error) {
+		var prof struct {
+			ID string `json:"id"`
+		}
+		b, err := m.api.GetBytes(ctx, lookupURL+url.PathEscape(player), 1<<16)
+		if err != nil {
+			return nil, err
+		}
+		if json.Unmarshal(b, &prof) != nil || prof.ID == "" {
+			return nil, skin.ErrNotFound
+		}
+		m.ids.Set(key, prof.ID, idTTL)
+		return prof.ID, nil
+	})
 	if err != nil {
 		return "", err
 	}
-	if json.Unmarshal(b, &prof) != nil || prof.ID == "" {
-		return "", skin.ErrNotFound
-	}
-	return prof.ID, nil
+	return v.(string), nil
 }
 
 // textures reads the signed textures property of a session profile.
 func (m *Mojang) textures(ctx context.Context, id string) (skinTex, capeTex texture, err error) {
+	if p, ok := m.prof.Get(id); ok {
+		return p.skin, p.cape, nil
+	}
+	// One request per UUID at a time: a skin and a cape lookup starting together share it.
+	v, err := m.flight.do(ctx, "p:"+id, func(ctx context.Context) (any, error) {
+		sk, cp, err := m.fetchTextures(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		pr := profile{sk, cp}
+		m.prof.Set(id, pr, profileTTL)
+		return pr, nil
+	})
+	if err != nil {
+		return skinTex, capeTex, err
+	}
+	pr := v.(profile)
+	return pr.skin, pr.cape, nil
+}
+
+func (m *Mojang) fetchTextures(ctx context.Context, id string) (skinTex, capeTex texture, err error) {
 	b, err := m.api.GetBytes(ctx, profileURL+url.PathEscape(id), 1<<16)
 	if err != nil {
 		return skinTex, capeTex, err

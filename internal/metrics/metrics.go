@@ -36,6 +36,7 @@ type provStats struct {
 	calls                   uint64
 	lastOK, lastErr         time.Time
 	lastErrText             string
+	ewma                    time.Duration // smoothed latency of calls that got an answer
 }
 
 var (
@@ -55,6 +56,13 @@ func Observe(name string, o Outcome, d time.Duration, err error) {
 	}
 	p.calls++
 	p.totalDur += d
+	if o != Failed {
+		if p.ewma == 0 {
+			p.ewma = d
+		} else {
+			p.ewma += (d - p.ewma) / 8
+		}
+	}
 	switch o {
 	case Found:
 		p.found++
@@ -76,6 +84,16 @@ func stamp(t time.Time) string {
 		return ""
 	}
 	return t.UTC().Format(time.RFC3339)
+}
+
+// Latency is the smoothed response time of a provider's answered calls (found or not found).
+func Latency(name string) (time.Duration, bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	if p := provs[name]; p != nil && p.ewma > 0 {
+		return p.ewma, true
+	}
+	return 0, false
 }
 
 // Inc bumps a named counter (e.g. cache hits).
