@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/overtheskins/overtheskins/internal/assets"
@@ -61,7 +62,24 @@ type Service struct {
 	disk     *diskcache.Store
 	stagger  time.Duration
 	adaptive bool
+	hot      sync.Map // key -> *hotKey: lookups worth refreshing before they expire
+	hotN     atomic.Int32
 }
+
+// hotKey tracks how popular a cache key is so it can be refreshed ahead of expiry.
+type hotKey struct {
+	q     func(context.Context) (Result, bool)
+	hits  atomic.Int32 // hits since the last prewarm pass
+	score int32        // decayed hit count, owned by the prewarm pass
+	idle  int          // passes without a hit
+}
+
+const (
+	maxHot        = 5000
+	prewarmScore  = 3                // hits (decayed) before a key is refreshed ahead of time
+	prewarmWindow = 45 * time.Second // refresh keys that expire within this
+	hotIdlePasses = 40               // forget a key after this many passes without a hit
+)
 
 // New builds a service whose default provider order is names.
 func New(names []string) (*Service, error) {
@@ -178,6 +196,11 @@ func (s *Service) LookupCape(ctx context.Context, player, priority string) Resul
 
 func (s *Service) do(ctx context.Context, key string, q func(context.Context) (Result, bool)) Result {
 	r, fresh, ok := s.cache.GetStale(key)
+	if ok {
+		if h, found := s.hot.Load(key); found {
+			h.(*hotKey).hits.Add(1)
+		}
+	}
 	if ok && fresh {
 		metrics.Inc("cache_hits_total")
 		return r
@@ -206,6 +229,10 @@ func (s *Service) start(key string, q func(context.Context) (Result, bool), prev
 	}
 	c := &call{done: make(chan struct{})}
 	s.inflight[key] = c
+	if _, known := s.hot.Load(key); !known && s.hotN.Load() < maxHot {
+		s.hot.Store(key, &hotKey{q: q})
+		s.hotN.Add(1)
+	}
 	// Not tied to any caller's context, so one client hanging up doesn't fail the others.
 	go s.run(key, c, q, prev)
 	return c
@@ -254,6 +281,60 @@ func (s *Service) run(key string, c *call, q func(context.Context) (Result, bool
 	delete(s.inflight, key)
 	s.mu.Unlock()
 	close(c.done)
+}
+
+// Peek returns the skin currently cached for a lookup (fresh or stale) without any network use.
+func (s *Service) Peek(player, priority string) (*skin.Skin, bool) {
+	order := s.orderOrDefault(priority)
+	if id, isUUID := provider.ParseUUID(player); isUUID {
+		player = id
+	}
+	r, _, ok := s.cache.GetStale(strings.ToLower(player) + ":" + orderKey(order))
+	if !ok || r.Status != Found || r.Skin == nil {
+		return nil, false
+	}
+	return r.Skin, true
+}
+
+// StartPrewarm refreshes popular lookups shortly before they expire, so the next request
+// after expiry is still a cache hit. It stops when ctx ends.
+func (s *Service) StartPrewarm(ctx context.Context, every time.Duration) {
+	go func() {
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-t.C:
+				s.prewarm(time.Now())
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+}
+
+func (s *Service) prewarm(now time.Time) {
+	s.hot.Range(func(k, v any) bool {
+		key, h := k.(string), v.(*hotKey)
+		n := h.hits.Swap(0)
+		h.score = h.score/2 + n
+		if n == 0 {
+			h.idle++
+		} else {
+			h.idle = 0
+		}
+		if h.idle >= hotIdlePasses {
+			s.hot.Delete(key)
+			s.hotN.Add(-1)
+			return true
+		}
+		exp, ok := s.cache.Expiry(key)
+		if ok && h.score >= prewarmScore && exp.Sub(now) < prewarmWindow {
+			metrics.Inc("prewarm_refreshes_total")
+			s.start(key, h.q, nil)
+		}
+		return true
+	})
 }
 
 // ---- disk persistence ----

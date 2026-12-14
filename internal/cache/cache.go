@@ -73,6 +73,17 @@ func (c *Cache[V]) Get(key string) (V, bool) {
 	return zero, false
 }
 
+// Expiry reports when key stops being fresh, without touching its recency.
+func (c *Cache[V]) Expiry(key string) (time.Time, bool) {
+	s := c.shardFor(key)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if el, ok := s.items[key]; ok {
+		return el.Value.(*entry[V]).exp, true
+	}
+	return time.Time{}, false
+}
+
 // GetStale is Get that also returns entries expired less than the grace period ago;
 // fresh tells which kind it found. Entries past the grace period are removed.
 func (c *Cache[V]) GetStale(key string) (v V, fresh, ok bool) {

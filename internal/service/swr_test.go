@@ -121,3 +121,50 @@ func newSvcB(b *testing.B, p *fakeProv) *Service {
 	}
 	return s
 }
+
+func TestPrewarmRefreshesHotKeyBeforeExpiry(t *testing.T) {
+	p := &fakeProv{name: "pw-a", id: 37}
+	s := newSvc(t, 0, p)
+	ctx := context.Background()
+	s.Lookup(ctx, "hot", "")
+	for i := 0; i < 5; i++ {
+		s.Lookup(ctx, "hot", "") // hits make it popular
+	}
+	key := "hot:" + orderKey(s.order)
+	r, _, _ := s.cache.GetStale(key)
+	s.cache.Set(key, r, 10*time.Second) // about to expire
+	s.prewarm(time.Now())
+	time.Sleep(100 * time.Millisecond)
+	if p.calls.Load() != 2 {
+		t.Fatalf("hot key should be refreshed ahead of expiry, provider calls = %d", p.calls.Load())
+	}
+	if exp, _ := s.cache.Expiry(key); time.Until(exp) < 5*time.Minute {
+		t.Fatalf("refresh should have extended the entry, expires in %v", time.Until(exp))
+	}
+}
+
+func TestPrewarmLeavesColdKeysAlone(t *testing.T) {
+	p := &fakeProv{name: "pw-b", id: 38}
+	s := newSvc(t, 0, p)
+	s.Lookup(context.Background(), "cold", "")
+	key := "cold:" + orderKey(s.order)
+	r, _, _ := s.cache.GetStale(key)
+	s.cache.Set(key, r, 10*time.Second)
+	s.prewarm(time.Now())
+	time.Sleep(50 * time.Millisecond)
+	if p.calls.Load() != 1 {
+		t.Fatalf("a key nobody asked for again must not be refreshed, calls = %d", p.calls.Load())
+	}
+}
+
+func TestPeek(t *testing.T) {
+	p := &fakeProv{name: "pk-a", id: 39}
+	s := newSvc(t, 0, p)
+	if _, ok := s.Peek("zed", ""); ok {
+		t.Fatal("nothing cached yet")
+	}
+	s.Lookup(context.Background(), "zed", "")
+	if sk, ok := s.Peek("Zed", ""); !ok || sk == nil {
+		t.Fatal("peek should see the cached skin, case-insensitively")
+	}
+}

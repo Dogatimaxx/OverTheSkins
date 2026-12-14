@@ -41,6 +41,7 @@ const (
 type rendered struct {
 	png  []byte
 	etag string
+	src  *skin.Skin // the skin this image was drawn from; nil for fallback images
 }
 
 type Server struct {
@@ -245,7 +246,7 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, rd skintype.
 	}
 
 	key := strings.ToLower(r.URL.Path + "?" + r.URL.RawQuery)
-	if img, ok := s.renders.Get(key); ok {
+	if img, ok := s.renders.Get(key); ok && s.renderCurrent(img, player, priority) {
 		writeImage(w, r, img, false)
 		return
 	}
@@ -271,12 +272,22 @@ func (s *Server) serveImage(w http.ResponseWriter, r *http.Request, rd skintype.
 	}
 
 	sum := sha256.Sum256(data)
-	img := rendered{data, `"` + hex.EncodeToString(sum[:8]) + `"`}
+	img := rendered{data, `"` + hex.EncodeToString(sum[:8]) + `"`, sk}
 	// A fallback image drawn because the sources were down must not be remembered as the player's avatar.
 	if !degraded {
 		s.renders.Set(key, img, 5*time.Minute)
 	}
 	writeImage(w, r, img, degraded)
+}
+
+// renderCurrent reports whether a cached image still matches the skin the service holds,
+// so a refreshed skin replaces its renders at once instead of when their own TTL ends.
+func (s *Server) renderCurrent(img rendered, player, priority string) bool {
+	cur, ok := s.svc.Peek(player, priority)
+	if !ok || img.src == nil || cur == img.src {
+		return true
+	}
+	return bytes.Equal(cur.PNG, img.src.PNG)
 }
 
 func writeImage(w http.ResponseWriter, r *http.Request, img rendered, degraded bool) {

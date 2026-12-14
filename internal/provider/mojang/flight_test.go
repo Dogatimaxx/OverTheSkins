@@ -40,3 +40,23 @@ func TestFlightsCallerCanLeave(t *testing.T) {
 		t.Fatal("caller should stop waiting when its context ends")
 	}
 }
+
+func TestFlightsCancelledWhenAllCallersLeave(t *testing.T) {
+	var g flights
+	cancelled := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		g.do(ctx, "k", func(c context.Context) (any, error) {
+			<-c.Done()
+			close(cancelled)
+			return nil, c.Err()
+		})
+	}()
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	select {
+	case <-cancelled:
+	case <-time.After(time.Second):
+		t.Fatal("upstream call kept running after its only caller left")
+	}
+}
