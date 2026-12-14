@@ -184,7 +184,15 @@ type pfp struct{}
 
 func (pfp) Name() string     { return "pfp" }
 func (pfp) DefaultSize() int { return 128 }
-func (pfp) Prepare(skintype.Params) (skintype.RenderFunc, error) {
+func (pfp) Prepare(p skintype.Params) (skintype.RenderFunc, error) {
+	back, mirror, err := p.ViewMirror()
+	if err != nil {
+		return nil, err
+	}
+	o, err := p.Layers()
+	if err != nil {
+		return nil, err
+	}
 	return func(s *skin.Skin, _ bool, size int) *image.NRGBA {
 		const dim = 20
 		c := imgutil.New(dim, dim)
@@ -192,27 +200,66 @@ func (pfp) Prepare(skintype.Params) (skintype.RenderFunc, error) {
 		blit := func(sx, sy, w, h, dx, dy int) {
 			imgutil.Over(c, imgutil.Crop(s.Image, sx, sy, w, h), dx, dy)
 		}
+		hat := !s.HatFullyOpaque() && o.Hat
+		over := !legacy
 
-		blit(8, 9, 7, 7, 8, 4)
-		blit(5, 9, 3, 7, 5, 4)
-		if legacy {
-			blit(44, 20, 3, 7, 12, 13)
+		if !back {
+			blit(8, 9, 7, 7, 8, 4)
+			blit(5, 9, 3, 7, 5, 4)
+			if legacy {
+				blit(44, 20, 3, 7, 12, 13)
+			} else {
+				blit(36, 52, 3, 7, 12, 13)
+			}
+			blit(21, 20, 6, 1, 7, 11)
+			blit(20, 21, 8, 8, 6, 12)
+			blit(44, 20, 3, 7, 5, 13)
+
+			if hat {
+				blit(40, 9, 7, 7, 8, 4)
+				blit(33, 9, 3, 7, 5, 4)
+			}
+			if over {
+				if o.LeftSleeve {
+					blit(52, 52, 3, 7, 12, 13)
+				}
+				if o.RightSleeve {
+					blit(52, 36, 3, 7, 5, 13)
+				}
+				if o.Jacket {
+					blit(20, 37, 8, 8, 6, 12)
+					blit(21, 36, 6, 1, 7, 11)
+				}
+			}
 		} else {
-			blit(36, 52, 3, 7, 12, 13)
-		}
-		blit(21, 20, 6, 1, 7, 11)
-		blit(20, 21, 8, 8, 6, 12)
-		blit(44, 20, 3, 7, 5, 13)
+			// Seen from behind: the player's left side is on the left of the image.
+			blit(24, 9, 7, 7, 8, 4)
+			blit(21, 9, 3, 7, 5, 4)
+			blit(52, 20, 3, 7, 12, 13)
+			blit(33, 20, 6, 1, 7, 11)
+			blit(32, 21, 8, 8, 6, 12)
+			if legacy {
+				blit(52, 20, 3, 7, 5, 13)
+			} else {
+				blit(44, 52, 3, 7, 5, 13)
+			}
 
-		if !s.HatFullyOpaque() {
-			blit(40, 9, 7, 7, 8, 4)
-			blit(33, 9, 3, 7, 5, 4)
-		}
-		if !legacy {
-			blit(52, 52, 3, 7, 12, 13)
-			blit(52, 36, 3, 7, 5, 13)
-			blit(20, 37, 8, 8, 6, 12)
-			blit(21, 36, 6, 1, 7, 11)
+			if hat {
+				blit(56, 9, 7, 7, 8, 4)
+				blit(53, 9, 3, 7, 5, 4)
+			}
+			if over {
+				if o.RightSleeve {
+					blit(52, 36, 3, 7, 12, 13)
+				}
+				if o.LeftSleeve {
+					blit(60, 52, 3, 7, 5, 13)
+				}
+				if o.Jacket {
+					blit(32, 37, 8, 8, 6, 12)
+					blit(33, 36, 6, 1, 7, 11)
+				}
+			}
 		}
 
 		for y := 0; y < dim; y++ {
@@ -226,6 +273,10 @@ func (pfp) Prepare(skintype.Params) (skintype.RenderFunc, error) {
 				c.SetNRGBA(x, y, p)
 			}
 		}
-		return imgutil.Nearest(c, size, size)
+		img := imgutil.Nearest(c, size, size)
+		if mirror {
+			img = imgutil.FlipH(img)
+		}
+		return img
 	}, nil
 }

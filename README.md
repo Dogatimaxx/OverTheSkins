@@ -29,9 +29,9 @@ Query parameters:
 
 - `scale` (0.1-4), `x`, `y` (-2048..2048 px): zoom and move the figure inside the image.
 - `model=slim|classic`: override the arm model (body, bust, 3D, mini, drops).
-- `view=front|back`, `mirror=left|right`: bust, body, mini, drops.
+- `view=front|back`, `mirror=left|right`: bust, body, pfp, mini, drops.
 - `yaw` (-360..360), `pitch` (-90..90): camera for 3dpfp and iso types.
-- `hat`, `jacket`, `sleeves`, `pants`, `lsleeve`, `rsleeve`, `lpants`, `rpants` (`0` hides): bust, body, 3D, mini, drops. `aa` (off, or 1-4): 3D, mini, drops.
+- `hat`, `jacket`, `sleeves`, `pants`, `lsleeve`, `rsleeve`, `lpants`, `rpants` (`0` hides): bust, body, pfp, 3D, mini, drops. `aa` (off, or 1-4): 3D, mini, drops.
 - `priority=213`: provider order by digit (1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix); unlisted providers follow as fallbacks.
 - `default=404`: 404 for unknown players instead of the bundled Steve skin.
 

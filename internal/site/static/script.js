@@ -21,9 +21,9 @@
   ];
   const IMG = TYPES.map(t => t.id);
   const ISO = ["3dpfp", "isohead", "isobust", "isobody"];
-  const BODYLIKE = ["bust", "body", "mini", "drops"];
+  const BODYLIKE = ["bust", "body", "pfp", "mini", "drops"];
   const AAABLE = [...ISO, "mini", "drops"];
-  const LAYERED = [...AAABLE, "bust", "body"];
+  const LAYERED = [...AAABLE, "bust", "body", "pfp"];
   const LAYERS = ["hat", "jacket", "sleeves", "pants", "lsleeve", "rsleeve", "lpants", "rpants"];
 
   const PARAMS = [
