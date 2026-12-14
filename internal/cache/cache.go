@@ -28,7 +28,11 @@ type shard[V any] struct {
 type Cache[V any] struct {
 	shards [shardCount]shard[V]
 	costOf func(V) int64
+	grace  time.Duration // how long an expired entry stays readable through GetStale
 }
+
+// SetGrace keeps expired entries for d so GetStale can still return them. Get never does.
+func (c *Cache[V]) SetGrace(d time.Duration) { c.grace = d }
 
 // New creates a cache holding at most maxCost in total (split evenly across shards, so a
 // single entry may cost at most maxCost/8). costOf nil means every entry costs 1.
@@ -61,10 +65,35 @@ func (c *Cache[V]) Get(key string) (V, bool) {
 			s.order.MoveToBack(el)
 			return e.val, true
 		}
-		s.remove(el)
+		if !time.Now().Before(e.exp.Add(c.grace)) {
+			s.remove(el)
+		}
 	}
 	var zero V
 	return zero, false
+}
+
+// GetStale is Get that also returns entries expired less than the grace period ago;
+// fresh tells which kind it found. Entries past the grace period are removed.
+func (c *Cache[V]) GetStale(key string) (v V, fresh, ok bool) {
+	s := c.shardFor(key)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	el, found := s.items[key]
+	if !found {
+		return v, false, false
+	}
+	e := el.Value.(*entry[V])
+	now := time.Now()
+	if now.Before(e.exp) {
+		s.order.MoveToBack(el)
+		return e.val, true, true
+	}
+	if now.Before(e.exp.Add(c.grace)) {
+		return e.val, false, true
+	}
+	s.remove(el)
+	return v, false, false
 }
 
 func (c *Cache[V]) Set(key string, v V, ttl time.Duration) {

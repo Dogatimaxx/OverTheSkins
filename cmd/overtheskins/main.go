@@ -31,6 +31,7 @@ func main() {
 		log.Fatal(err)
 	}
 	svc.SetStagger(time.Duration(cfg.ProviderStaggerMS) * time.Millisecond)
+	svc.SetAdaptive(true)
 	if cfg.CacheDir != "" {
 		if d, err := diskcache.Open(cfg.CacheDir, int64(cfg.CacheMaxMB)<<20); err != nil {
 			slog.Warn("disk cache disabled", "dir", cfg.CacheDir, "err", err)

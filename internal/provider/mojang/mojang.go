@@ -32,7 +32,8 @@ func init() {
 
 type Mojang struct {
 	api, tex *httpx.Client
-	ids      *cache.Cache[string]  // lowercase username -> UUID, saves a round trip when a skin is refetched
+	ids      *cache.Cache[string] // lowercase username -> UUID, saves a round trip when a skin is refetched
+	flight   flights
 	prof     *cache.Cache[profile] // UUID -> textures; the skin and cape lookups of one player share one session request
 }
 
@@ -56,18 +57,24 @@ func (m *Mojang) lookupID(ctx context.Context, player string) (string, error) {
 	if id, ok := m.ids.Get(key); ok {
 		return id, nil
 	}
-	var prof struct {
-		ID string `json:"id"`
-	}
-	b, err := m.api.GetBytes(ctx, lookupURL+url.PathEscape(player), 1<<16)
+	v, err := m.flight.do(ctx, "n:"+key, func(ctx context.Context) (any, error) {
+		var prof struct {
+			ID string `json:"id"`
+		}
+		b, err := m.api.GetBytes(ctx, lookupURL+url.PathEscape(player), 1<<16)
+		if err != nil {
+			return nil, err
+		}
+		if json.Unmarshal(b, &prof) != nil || prof.ID == "" {
+			return nil, skin.ErrNotFound
+		}
+		m.ids.Set(key, prof.ID, idTTL)
+		return prof.ID, nil
+	})
 	if err != nil {
 		return "", err
 	}
-	if json.Unmarshal(b, &prof) != nil || prof.ID == "" {
-		return "", skin.ErrNotFound
-	}
-	m.ids.Set(key, prof.ID, idTTL)
-	return prof.ID, nil
+	return v.(string), nil
 }
 
 // textures reads the signed textures property of a session profile.
@@ -75,11 +82,21 @@ func (m *Mojang) textures(ctx context.Context, id string) (skinTex, capeTex text
 	if p, ok := m.prof.Get(id); ok {
 		return p.skin, p.cape, nil
 	}
-	skinTex, capeTex, err = m.fetchTextures(ctx, id)
-	if err == nil {
-		m.prof.Set(id, profile{skinTex, capeTex}, profileTTL)
+	// One request per UUID at a time: a skin and a cape lookup starting together share it.
+	v, err := m.flight.do(ctx, "p:"+id, func(ctx context.Context) (any, error) {
+		sk, cp, err := m.fetchTextures(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		pr := profile{sk, cp}
+		m.prof.Set(id, pr, profileTTL)
+		return pr, nil
+	})
+	if err != nil {
+		return skinTex, capeTex, err
 	}
-	return
+	pr := v.(profile)
+	return pr.skin, pr.cape, nil
 }
 
 func (m *Mojang) fetchTextures(ctx context.Context, id string) (skinTex, capeTex texture, err error) {

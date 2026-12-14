@@ -48,8 +48,7 @@ func (f *fakeProv) FetchCape(context.Context, string) ([]byte, error) {
 	return f.cape, nil
 }
 
-func newSvc(t *testing.T, stagger time.Duration, ps ...*fakeProv) *Service {
-	t.Helper()
+func newSvcErr(stagger time.Duration, ps ...*fakeProv) (*Service, error) {
 	var names []string
 	for _, p := range ps {
 		provider.Register(p)
@@ -57,9 +56,18 @@ func newSvc(t *testing.T, stagger time.Duration, ps ...*fakeProv) *Service {
 	}
 	s, err := New(names)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	s.SetStagger(stagger)
+	return s, nil
+}
+
+func newSvc(t *testing.T, stagger time.Duration, ps ...*fakeProv) *Service {
+	t.Helper()
+	s, err := newSvcErr(stagger, ps...)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return s
 }
 

@@ -32,6 +32,8 @@ type Result struct {
 	Status Status
 	Skin   *skin.Skin
 	Cape   []byte
+
+	swr bool // a healthy hit that may be served stale while a refresh runs
 }
 
 const (
@@ -41,6 +43,8 @@ const (
 	lookupTimeout  = 25 * time.Second
 	// DefaultStagger is how long a provider gets before the next one is also asked.
 	DefaultStagger = 300 * time.Millisecond
+	// staleFor is how long past its TTL a healthy result may still be served while it is refreshed in the background.
+	staleFor = time.Hour
 )
 
 type call struct {
@@ -56,6 +60,7 @@ type Service struct {
 	steve    *skin.Skin
 	disk     *diskcache.Store
 	stagger  time.Duration
+	adaptive bool
 }
 
 // New builds a service whose default provider order is names.
@@ -75,7 +80,9 @@ func New(names []string) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("bundled default skin: %w", err)
 	}
-	return &Service{order: order, cache: cache.New[Result](20000, nil), inflight: map[string]*call{}, steve: steve, stagger: DefaultStagger}, nil
+	rc := cache.New[Result](20000, nil)
+	rc.SetGrace(staleFor)
+	return &Service{order: order, cache: rc, inflight: map[string]*call{}, steve: steve, stagger: DefaultStagger}, nil
 }
 
 // Default is the bundled Steve skin.
@@ -117,6 +124,22 @@ func (s *Service) SetDisk(d *diskcache.Store) { s.disk = d }
 // (0 asks all at once). A provider that answers "not found" starts the next at once.
 func (s *Service) SetStagger(d time.Duration) { s.stagger = d }
 
+// SetAdaptive sizes each provider's head start from its observed latency instead of the fixed
+// stagger: about 1.25x its smoothed response time, between a sixth of the stagger and twice it.
+func (s *Service) SetAdaptive(on bool) { s.adaptive = on }
+
+// wait is how long provider p gets before the next one is asked too.
+func (s *Service) wait(p provider.Provider) time.Duration {
+	if !s.adaptive {
+		return s.stagger
+	}
+	lat, ok := metrics.Latency(p.Name())
+	if !ok {
+		return s.stagger
+	}
+	return min(max(lat*5/4, s.stagger/6), s.stagger*2)
+}
+
 func (s *Service) orderOrDefault(priority string) []provider.Provider {
 	order, ok := s.Order(priority)
 	if !ok {
@@ -154,20 +177,18 @@ func (s *Service) LookupCape(ctx context.Context, player, priority string) Resul
 }
 
 func (s *Service) do(ctx context.Context, key string, q func(context.Context) (Result, bool)) Result {
-	if r, ok := s.cache.Get(key); ok {
+	r, fresh, ok := s.cache.GetStale(key)
+	if ok && fresh {
 		metrics.Inc("cache_hits_total")
 		return r
 	}
-	s.mu.Lock()
-	c, running := s.inflight[key]
-	if !running {
-		c = &call{done: make(chan struct{})}
-		s.inflight[key] = c
-		// Not tied to this caller's context, so one client hanging up doesn't fail the others.
-		go s.run(key, c, q)
+	if ok && r.swr {
+		// Expired but healthy: answer now, refresh in the background for the next caller.
+		metrics.Inc("stale_while_revalidate_total")
+		s.start(key, q, &r)
+		return r
 	}
-	s.mu.Unlock()
-
+	c := s.start(key, q, nil)
 	select {
 	case <-c.done:
 		return c.res
@@ -176,18 +197,32 @@ func (s *Service) do(ctx context.Context, key string, q func(context.Context) (R
 	}
 }
 
-func (s *Service) run(key string, c *call, q func(context.Context) (Result, bool)) {
+// start joins the running lookup for key or begins one. prev is the stale result to fall back on.
+func (s *Service) start(key string, q func(context.Context) (Result, bool), prev *Result) *call {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c, running := s.inflight[key]; running {
+		return c
+	}
+	c := &call{done: make(chan struct{})}
+	s.inflight[key] = c
+	// Not tied to any caller's context, so one client hanging up doesn't fail the others.
+	go s.run(key, c, q, prev)
+	return c
+}
+
+func (s *Service) run(key string, c *call, q func(context.Context) (Result, bool), prev *Result) {
 	ctx, cancel := context.WithTimeout(context.Background(), lookupTimeout)
 	defer cancel()
 
-	var stale *Result
+	stale := prev
 	var res Result
 	var degraded, fromDisk bool
 	if r, age, ok := s.diskGet(key); ok {
 		if (r.Status == Found && age < hitTTL) || (r.Status == NotFound && age < missTTL) {
 			res, fromDisk = r, true
 			metrics.Inc("disk_cache_hits_total")
-		} else if r.Status == Found {
+		} else if r.Status == Found && stale == nil {
 			stale = &r
 		}
 	}
@@ -212,6 +247,7 @@ func (s *Service) run(key string, c *call, q func(context.Context) (Result, bool
 	case res.Status == Unavailable:
 		ttl = unavailableTTL
 	}
+	res.swr = res.Status == Found && ttl == hitTTL
 	s.cache.Set(key, res, ttl)
 	c.res = res
 	s.mu.Lock()
@@ -222,11 +258,42 @@ func (s *Service) run(key string, c *call, q func(context.Context) (Result, bool
 
 // ---- disk persistence ----
 
+// Disk entries are binary: magic 'B', status, flags (1 = slim), source length, source, raw PNG.
+// Entries from older versions are JSON (first byte '{') and are still read.
+const diskMagic = 'B'
+
 type diskEntry struct {
 	Status Status `json:"s"`
 	Slim   bool   `json:"m,omitempty"`
 	Source string `json:"p,omitempty"`
 	PNG    []byte `json:"d,omitempty"`
+}
+
+func encodeDisk(e diskEntry) []byte {
+	src := e.Source
+	if len(src) > 255 {
+		src = src[:255]
+	}
+	out := make([]byte, 0, 4+len(src)+len(e.PNG))
+	flags := byte(0)
+	if e.Slim {
+		flags = 1
+	}
+	out = append(out, diskMagic, byte(e.Status), flags, byte(len(src)))
+	out = append(out, src...)
+	return append(out, e.PNG...)
+}
+
+func decodeDisk(data []byte) (diskEntry, bool) {
+	if len(data) > 0 && data[0] == '{' {
+		var e diskEntry
+		return e, json.Unmarshal(data, &e) == nil
+	}
+	if len(data) < 4 || data[0] != diskMagic || len(data) < 4+int(data[3]) {
+		return diskEntry{}, false
+	}
+	n := int(data[3])
+	return diskEntry{Status: Status(data[1]), Slim: data[2]&1 != 0, Source: string(data[4 : 4+n]), PNG: data[4+n:]}, true
 }
 
 func (s *Service) diskGet(key string) (Result, time.Duration, bool) {
@@ -237,8 +304,8 @@ func (s *Service) diskGet(key string) (Result, time.Duration, bool) {
 	if !ok {
 		return Result{}, 0, false
 	}
-	var e diskEntry
-	if json.Unmarshal(data, &e) != nil {
+	e, ok := decodeDisk(data)
+	if !ok {
 		return Result{}, 0, false
 	}
 	age := time.Since(stored)
@@ -271,11 +338,7 @@ func (s *Service) diskSet(key string, r Result) {
 			e.PNG = r.Cape
 		}
 	}
-	data, err := json.Marshal(e)
-	if err == nil {
-		err = s.disk.Set(key, data)
-	}
-	if err != nil {
+	if err := s.disk.Set(key, encodeDisk(e)); err != nil {
 		slog.Warn("disk cache write failed", "err", err)
 	}
 }
@@ -314,8 +377,8 @@ func race[T any](ctx context.Context, s *Service, order []provider.Provider, cal
 				case <-ctx.Done():
 				}
 				var timer <-chan time.Time
-				if s.stagger > 0 {
-					t := time.NewTimer(s.stagger)
+				if w := s.wait(order[i-1]); w > 0 {
+					t := time.NewTimer(w)
 					defer t.Stop()
 					timer = t.C
 				} else {

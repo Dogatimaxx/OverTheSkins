@@ -55,8 +55,11 @@ func Decode(b []byte, slim bool) (*Skin, error) {
 	if err != nil {
 		return nil, err
 	}
-	nrgba := image.NewNRGBA(src.Bounds())
-	draw.Draw(nrgba, nrgba.Bounds(), src, src.Bounds().Min, draw.Src)
+	nrgba, ok := src.(*image.NRGBA)
+	if !ok || src.Bounds().Min != (image.Point{}) {
+		nrgba = image.NewNRGBA(image.Rect(0, 0, src.Bounds().Dx(), src.Bounds().Dy()))
+		draw.Draw(nrgba, nrgba.Bounds(), src, src.Bounds().Min, draw.Src)
+	}
 	sk := &Skin{PNG: b, Image: nrgba, Slim: slim, K: 1}
 	w, h := cfg.Width, cfg.Height
 	if w%64 == 0 && (h == w || h*2 == w) {
