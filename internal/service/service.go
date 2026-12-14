@@ -160,10 +160,17 @@ func (s *Service) run(key string, c *call, player string, order []provider.Provi
 func query(ctx context.Context, player string, order []provider.Provider) (Result, bool) {
 	unavailable := false
 	id, isUUID := provider.ParseUUID(player)
+	tid, isTID := provider.ParseTextureID(player)
 	for _, p := range order {
 		var sk *skin.Skin
 		var err error
-		if isUUID {
+		if isTID {
+			tp, ok := p.(provider.TextureIDProvider)
+			if !ok {
+				continue
+			}
+			sk, err = tp.FetchTextureID(ctx, tid)
+		} else if isUUID {
 			up, ok := p.(provider.UUIDProvider)
 			if !ok {
 				continue

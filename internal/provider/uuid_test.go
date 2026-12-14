@@ -18,3 +18,16 @@ func TestParseUUID(t *testing.T) {
 		}
 	}
 }
+
+func TestParseTextureID(t *testing.T) {
+	for in, want := range map[string]string{"tid:123": "123", "TID:0042": "42", "tid:0": "0"} {
+		if got, ok := ParseTextureID(in); !ok || got != want {
+			t.Errorf("ParseTextureID(%q) = %q, %v", in, got, ok)
+		}
+	}
+	for _, in := range []string{"tid:", "tid:12a", "tid:12345678901", "uid:1", "Notch"} {
+		if _, ok := ParseTextureID(in); ok {
+			t.Errorf("ParseTextureID(%q) accepted", in)
+		}
+	}
+}

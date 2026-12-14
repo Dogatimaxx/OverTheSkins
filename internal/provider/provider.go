@@ -51,6 +51,29 @@ func ParseUUID(s string) (string, bool) {
 	return s, true
 }
 
+// TextureIDProvider is implemented by Blessing Skin based sources that can serve a
+// skin library texture by its numeric texture id (TID), requested as "tid:123".
+type TextureIDProvider interface {
+	Provider
+	FetchTextureID(ctx context.Context, tid string) (*skin.Skin, error)
+}
+
+// ParseTextureID parses "tid:123" and returns "123".
+func ParseTextureID(s string) (string, bool) {
+	if len(s) < 5 || len(s) > 14 || !strings.EqualFold(s[:4], "tid:") {
+		return "", false
+	}
+	for _, c := range s[4:] {
+		if c < '0' || c > '9' {
+			return "", false
+		}
+	}
+	if id := strings.TrimLeft(s[4:], "0"); id != "" {
+		return id, true
+	}
+	return "0", true
+}
+
 var (
 	mu       sync.RWMutex
 	registry = map[string]Provider{}

@@ -39,6 +39,8 @@ HD skins (128x128, 256x256, ... up to 512x512, as served by LittleSkin and Bless
 
 UUID lookups are answered by Mojang, SKMedix, Drasl, Blessing Skin and LittleSkin; Ely.by and TLauncher only know names and are skipped. Offline-mode UUIDs resolve only on SKMedix.
 
+`tid:123` (as the player) serves skin library texture 123 from LittleSkin or Blessing Skin; capes and private textures are 404.
+
 Responses carry `Cache-Control` and `ETag` (304 on match). Limits: 120 requests/min per IP (429), render queue overflow returns 503.
 
 ## Configuration

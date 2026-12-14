@@ -20,6 +20,7 @@ import (
 // e.g. https://littleskin.cn/api/yggdrasil.
 type Client struct {
 	apiRoot string // no trailing slash
+	origin  string // scheme://host of the server
 	host    string // textures must come from this host
 	api     *httpx.Client
 	tex     *httpx.Client
@@ -34,6 +35,7 @@ func New(label, apiRoot string) *Client {
 	}
 	return &Client{
 		apiRoot: apiRoot,
+		origin:  u.Scheme + "://" + u.Host,
 		host:    u.Host,
 		api:     httpx.New(label, 10*time.Second, ""),
 		tex:     httpx.New(label+" textures", 15*time.Second, ""),
@@ -119,4 +121,42 @@ func (c *Client) profileID(ctx context.Context, player string) (string, error) {
 		}
 	}
 	return "", skin.ErrNotFound
+}
+
+// FetchTextureID serves a skin library texture by id from the Blessing Skin
+// endpoint /skinlib/info/{tid}. Capes and private textures are not found.
+func (c *Client) FetchTextureID(ctx context.Context, tid string) (*skin.Skin, error) {
+	if c == nil {
+		return nil, skin.ErrNotFound
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.origin+"/skinlib/info/"+url.PathEscape(tid), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("X-Requested-With", "XMLHttpRequest")
+	b, err := c.api.Do(req, 1<<16)
+	if err != nil {
+		return nil, err
+	}
+	var info struct {
+		Type   string          `json:"type"`
+		Hash   string          `json:"hash"`
+		Public json.RawMessage `json:"public"`
+	}
+	if json.Unmarshal(b, &info) != nil || info.Hash == "" {
+		return nil, skin.ErrNotFound
+	}
+	if p := string(info.Public); p == "false" || p == "0" {
+		return nil, skin.ErrNotFound
+	}
+	if info.Type != "steve" && info.Type != "alex" {
+		return nil, skin.ErrNotFound
+	}
+	for _, r := range info.Hash {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return nil, skin.ErrNotFound
+		}
+	}
+	return c.tex.Texture(ctx, c.origin+"/textures/"+info.Hash, info.Type == "alex")
 }

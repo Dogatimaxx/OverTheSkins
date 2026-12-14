@@ -22,6 +22,10 @@ func (p *BlessingSkin) FetchUUID(ctx context.Context, id string) (*skin.Skin, er
 	return p.c.FetchUUID(ctx, id)
 }
 
+func (p *BlessingSkin) FetchTextureID(ctx context.Context, tid string) (*skin.Skin, error) {
+	return p.c.FetchTextureID(ctx, tid)
+}
+
 func (p *BlessingSkin) Fetch(ctx context.Context, player string) (*skin.Skin, error) {
 	return p.c.Fetch(ctx, player)
 }
