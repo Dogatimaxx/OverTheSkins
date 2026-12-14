@@ -23,16 +23,23 @@ const (
 
 func init() {
 	provider.Register(&Mojang{
-		api: httpx.New("Mojang", 10*time.Second, ""),
-		tex: httpx.New("Mojang textures", 15*time.Second, ""),
-		ids: cache.New[string](20000, nil),
+		api:  httpx.New("Mojang", 10*time.Second, ""),
+		tex:  httpx.New("Mojang textures", 15*time.Second, ""),
+		ids:  cache.New[string](20000, nil),
+		prof: cache.New[profile](20000, nil),
 	})
 }
 
 type Mojang struct {
 	api, tex *httpx.Client
-	ids      *cache.Cache[string] // lowercase username -> UUID, saves a round trip when a skin is refetched
+	ids      *cache.Cache[string]  // lowercase username -> UUID, saves a round trip when a skin is refetched
+	prof     *cache.Cache[profile] // UUID -> textures; the skin and cape lookups of one player share one session request
 }
+
+// profile is the parsed textures property of a session profile.
+type profile struct{ skin, cape texture }
+
+const profileTTL = 60 * time.Second // the session server rate-limits per profile, so don't ask twice in a minute
 
 func (*Mojang) Name() string { return "mojang" }
 func (*Mojang) ID() int      { return 1 }
@@ -65,6 +72,17 @@ func (m *Mojang) lookupID(ctx context.Context, player string) (string, error) {
 
 // textures reads the signed textures property of a session profile.
 func (m *Mojang) textures(ctx context.Context, id string) (skinTex, capeTex texture, err error) {
+	if p, ok := m.prof.Get(id); ok {
+		return p.skin, p.cape, nil
+	}
+	skinTex, capeTex, err = m.fetchTextures(ctx, id)
+	if err == nil {
+		m.prof.Set(id, profile{skinTex, capeTex}, profileTTL)
+	}
+	return
+}
+
+func (m *Mojang) fetchTextures(ctx context.Context, id string) (skinTex, capeTex texture, err error) {
 	b, err := m.api.GetBytes(ctx, profileURL+url.PathEscape(id), 1<<16)
 	if err != nil {
 		return skinTex, capeTex, err
