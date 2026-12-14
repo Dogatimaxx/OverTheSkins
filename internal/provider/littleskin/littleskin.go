@@ -5,15 +5,15 @@ import (
 	"context"
 
 	"github.com/overtheskins/overtheskins/internal/provider"
-	"github.com/overtheskins/overtheskins/internal/provider/yggdrasil"
+	"github.com/overtheskins/overtheskins/internal/provider/blessing"
 	"github.com/overtheskins/overtheskins/internal/skin"
 )
 
 func init() {
-	provider.Register(&LittleSkin{c: yggdrasil.New("LittleSkin", "https://littleskin.cn/api/yggdrasil")})
+	provider.Register(&LittleSkin{c: blessing.New("LittleSkin", "https://littleskin.cn")})
 }
 
-type LittleSkin struct{ c *yggdrasil.Client }
+type LittleSkin struct{ c *blessing.Site }
 
 func (*LittleSkin) Name() string { return "littleskin" }
 func (*LittleSkin) ID() int      { return 7 }
