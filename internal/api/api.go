@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/overtheskins/overtheskins/internal/cache"
 	"github.com/overtheskins/overtheskins/internal/config"
@@ -27,13 +28,13 @@ import (
 	"github.com/overtheskins/overtheskins/internal/skintype"
 )
 
-var usernameRe = regexp.MustCompile(`^[\p{L}0-9\-_.!$%^&*()\[\]:;]+$`)
+var usernameRe = regexp.MustCompile(`^[\p{L}\p{N}\-_.!$%^&*()\[\]:;]+$`)
 
 const (
 	minSize, maxSize   = 8, 512
 	minScale, maxScale = 0.1, 4.0
 	maxOffset          = 2048
-	priorityHelp       = "Invalid priority. Use distinct digits: 1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix (e.g. ?priority=213)."
+	priorityHelp       = "Invalid priority. Use distinct digits: 1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix, 5 Drasl, 6 Blessing Skin, 7 LittleSkin (e.g. ?priority=213)."
 )
 
 type rendered struct {
@@ -64,14 +65,17 @@ func New(cfg config.Config, svc *service.Service) http.Handler {
 	})
 	m.HandleFunc("GET /styles.css", func(w http.ResponseWriter, r *http.Request) { site.Serve(w, r, "styles.css") })
 	m.HandleFunc("GET /script.js", func(w http.ResponseWriter, r *http.Request) { site.Serve(w, r, "script.js") })
+	m.HandleFunc("GET /skinview3d.bundle.js", func(w http.ResponseWriter, r *http.Request) { site.Serve(w, r, "skinview3d.bundle.js") })
 	m.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, r *http.Request) { site.Serve(w, r, "favicon.svg") })
 	m.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) { site.Serve(w, r, "favicon.svg") })
 	m.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, map[string]string{"status": "ok"})
 	})
+	m.HandleFunc("GET /providers", s.providersStatus)
+	m.HandleFunc("GET /metrics", s.metricsText)
 	m.HandleFunc("GET /{a}/{b}", s.dispatch)
 	m.HandleFunc("GET /{a}/{b}/{c}", s.dispatch)
-	return headers(limit(cfg, m))
+	return headers(accessLog(cfg.TrustProxy, limit(cfg, m)))
 }
 
 // headers adds CORS (so other sites and the playground can read status, size and ETag) and basic hardening.
@@ -87,7 +91,7 @@ func headers(next http.Handler) http.Handler {
 }
 
 // unlimited paths are the site itself and the health check; only rendering is rate limited.
-var unlimited = map[string]bool{"/": true, "/health": true, "/styles.css": true, "/script.js": true, "/favicon.svg": true, "/favicon.ico": true}
+var unlimited = map[string]bool{"/": true, "/health": true, "/styles.css": true, "/script.js": true, "/favicon.svg": true, "/favicon.ico": true, "/skinview3d.bundle.js": true, "/providers": true, "/metrics": true}
 
 func limit(cfg config.Config, next http.Handler) http.Handler {
 	l := ratelimit.New(cfg.RateLimitPerMinute)
@@ -130,13 +134,23 @@ func (s *Server) index(w http.ResponseWriter, _ *http.Request) {
 		"name":      "OverTheSkins",
 		"types":     skintype.Names(),
 		"providers": provs,
-		"usage":     "/{type}/{username}[/{size}][.png]; /{username}/{size} is shorthand for avatar",
+		"usage":     "/{type}/{username}[/{size}][.png]; /{username}/{size} is shorthand for avatar; /cape/{username} and /capefront/{username}[/{size}] for capes; /providers; /metrics",
 	})
 }
 
 // dispatch routes /{type}/{player}[/{size}] and the /{player}/{size} avatar shorthand.
 func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 	a, b, c := r.PathValue("a"), r.PathValue("b"), r.PathValue("c")
+	switch a {
+	case "cape":
+		if c == "" {
+			s.serveCape(w, r, strings.TrimSuffix(b, ".png"))
+			return
+		}
+	case "capefront":
+		s.serveCapeFront(w, r, b, c)
+		return
+	}
 	if t, ok := skintype.Get(a); ok {
 		s.serve(w, r, t, b, c)
 		return
@@ -151,7 +165,7 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request, t any, player, sizeSeg string) {
-	if !usernameRe.MatchString(player) {
+	if utf8.RuneCountInString(player) > 36 || !usernameRe.MatchString(player) {
 		http.Error(w, "Invalid username.", http.StatusBadRequest)
 		return
 	}

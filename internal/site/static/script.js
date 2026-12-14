@@ -2,7 +2,7 @@
 /* OverTheSkins docs + playground. Vanilla JS, no dependencies. */
 (() => {
   const PLAYER = "MegalodonUwU"; // default preview player
-  const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
+  const NAME_RE = /^[\p{L}\p{N}\-_.!$%^&*()\[\]:;]{1,36}$/u; // letters of any script, as the API accepts
   let player = PLAYER;
   const DEFAULT_BASE = ""; // "" = same origin as this page. Override with ?api=https://host or the header field.
 
@@ -38,13 +38,14 @@
     { name: "pitch", kind: "num", min: -90, max: 90, types: ISO, vals: "-90 to 90", doc: "Camera tilt." },
     { name: "layers", kind: "layers", types: LAYERED, vals: LAYERS.join(", "), doc: "Set to 0 to hide that skin layer." },
     { name: "aa", kind: "sel", opts: ["off", "1", "2", "3", "4"], types: AAABLE, vals: "off, 1 to 4", doc: "Anti-aliasing level." },
-    { name: "priority", kind: "global", types: ["all"], vals: "digits, e.g. 213", doc: "Source order: 1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix. Unlisted sources follow as fallbacks." },
+    { name: "priority", kind: "global", types: ["all"], vals: "digits, e.g. 213", doc: "Source order: 1 Mojang, 2 Ely.by, 3 TLauncher, 4 SKMedix, 5 Drasl, 6 Blessing Skin, 7 LittleSkin, 8 and 9 extra Blessing Skin servers when configured. Unlisted sources follow as fallbacks." },
     { name: "default", kind: "global", types: ["all"], vals: "404", doc: "Return 404 for unknown players instead of the Steve skin." },
   ];
   const V3D = [
     { name: "animation", kind: "sel", opts: ["walk", "run", "idle", "wave", "fly", "crouch", "none"], def: "walk" },
     { name: "rotate", kind: "sel", opts: ["true", "false"], def: "true" },
     { name: "bg", kind: "text", ph: "transparent or RRGGBB" },
+    { name: "cape", kind: "sel", opts: ["true", "false"], def: "true" },
   ];
 
   const ROUTES = [
@@ -53,6 +54,10 @@
     ["/3d/{username}", "Interactive 3D viewer page."],
     ["/skin/{username}", "Raw texture. Header X-Skin-Model: slim or classic."],
     ["/download/{username}", "Raw texture as a file download."],
+    ["/cape/{username}", "Raw cape texture, 404 when the player has none."],
+    ["/capefront/{username}", "The outside of the cape as an image (size 8-512)."],
+    ["/providers", "Sources with priority digit, capabilities and recent health (JSON)."],
+    ["/metrics", "Prometheus metrics."],
     ["/health", "Health check."],
   ];
 
@@ -358,7 +363,7 @@
     const { fetchUrl } = snippets();
     const t0 = performance.now();
     const setStatus = (msg, err) => { status.textContent = msg; status.classList.toggle("err", !!err); };
-    if (!NAME_RE.test(state.user)) { setStatus("Player names are 1 to 16 letters, digits or underscores.", true); return; }
+    if (!NAME_RE.test(state.user)) { setStatus("Player names are a username (1 to 36 letters in any language, digits or _ - .) or a UUID.", true); return; }
 
     if (state.type === "3d") {
       out.hidden = true; out3d.hidden = false;
@@ -415,7 +420,7 @@
       if (p.kind === "layers") { for (const l of LAYERS) if (sp.get(l) === "0") state.p[l] = "0"; }
       else if (sp.has(p.name)) state.p[p.name] = sp.get(p.name);
     }
-    state.priority = (sp.get("priority") || "").replace(/[^1-4]/g, "").slice(0, 4);
+    state.priority = (sp.get("priority") || "").replace(/[^1-9]/g, "").slice(0, 9);
     state.default404 = sp.get("default") === "404";
     return true;
   }
@@ -427,7 +432,7 @@
     typeSel.append(...TYPES.map(t => h("option", { value: t.id, text: `${t.name} (${t.id})` })), h("option", { value: "3d", text: "3D viewer (3d)" }));
     typeSel.addEventListener("change", () => { state.type = typeSel.value; state.p = {}; renderControls(); update(); });
     userIn.addEventListener("input", () => { state.user = userIn.value.trim(); update(); });
-    prioIn.addEventListener("input", () => { prioIn.value = prioIn.value.replace(/[^1-4]/g, ""); state.priority = prioIn.value; update(); });
+    prioIn.addEventListener("input", () => { prioIn.value = prioIn.value.replace(/[^1-9]/g, ""); state.priority = prioIn.value; update(); });
     form.elements.default404.addEventListener("change", e => { state.default404 = e.target.checked; update(); });
     $("#reset").addEventListener("click", () => {
       Object.assign(state, { type: "bust", user: player, priority: "", default404: false, p: {} });
@@ -437,6 +442,28 @@
     $$("[data-copy-target]").forEach(b => b.addEventListener("click", () => copy($("#" + b.dataset.copyTarget).textContent, b)));
     syncAll();
   }
+
+  async function loadSources() {
+    const body = $("#src-rows");
+    try {
+      const r = await fetch(apiBase() + "/providers");
+      const data = await r.json();
+      body.replaceChildren(...data.providers.map(p => {
+        const st = p.stats || {};
+        const n = (st.found || 0) + (st.notFound || 0);
+        return h("tr", {},
+          h("td", { text: String(p.priority) }),
+          h("td", { text: p.name }),
+          h("td", { text: p.cape ? "yes" : "no" }),
+          h("td", { text: p.uuid ? "yes" : "no" }),
+          h("td", { text: n ? `${st.found || 0} of ${n}` : "not asked yet" }),
+          h("td", { text: st.avgMillis ? st.avgMillis + " ms" : "-" }));
+      }));
+    } catch {
+      body.replaceChildren(h("tr", {}, h("td", { colspan: "6", text: "Status is not available from this base URL." })));
+    }
+  }
+  loadSources();
 
   baseInput.addEventListener("change", () => {
     localStorage.setItem("ots-base", apiBase());

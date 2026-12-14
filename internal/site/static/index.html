@@ -49,7 +49,9 @@
         <a href="#d-routes">Routes</a>
         <a href="#d-params">Parameters</a>
         <a href="#d-examples">Examples</a>
-        <a href="#d-3d">3D viewer</a>
+        <a href="#d-lookup">Player lookup</a>
+        <a href="#d-3d">3D viewer &amp; capes</a>
+        <a href="#d-sources">Sources</a>
         <a href="#d-limits">Caching &amp; limits</a>
       </nav>
 
@@ -59,10 +61,10 @@
           <p class="lead">OverTheSkins turns a player name into an image. Put the URL in an <code>&lt;img&gt;</code> tag; no keys, no SDK. Previews load live from the API as you scroll and show <b>MegalodonUwU</b> by default; type any player below.</p>
           <div class="player-row">
             <label for="doc-user">Preview player</label>
-            <input id="doc-user" value="MegalodonUwU" maxlength="16" spellcheck="false" autocomplete="off">
+            <input id="doc-user" value="MegalodonUwU" maxlength="36" spellcheck="false" autocomplete="off">
           </div>
           <pre class="code" data-copy><code>&lt;img src="<span data-base></span>/bust/<span data-player></span>?size=128" alt="<span data-player></span>"&gt;</code></pre>
-          <p>Skins are looked up across several sources (Mojang, Ely.by, TLauncher, SKMedix). Unknown players return the bundled Steve skin unless you pass <code>default=404</code>.</p>
+          <p>Skins are looked up across several sources (Mojang, Ely.by, TLauncher, SKMedix, Drasl, Blessing Skin, LittleSkin). Unknown players return the bundled Steve skin unless you pass <code>default=404</code>. Skins from 128 to 512 pixels render in full detail, and capes are served at <code>/cape</code>.</p>
         </section>
 
         <section id="d-types">
@@ -93,17 +95,41 @@
           <div class="grid" id="example-grid"></div>
         </section>
 
+        <section id="d-lookup">
+          <h2>Player lookup</h2>
+          <p>Anywhere a player name goes, you can also use:</p>
+          <ul class="plain">
+            <li>a <b>UUID</b>, with or without dashes: <code>/bust/069a79f4-44e9-4726-a5be-fca90e38aaf5</code></li>
+            <li>a <b>name in any language</b>, as Blessing Skin and LittleSkin allow: <code>/bust/玩家</code></li>
+            <li>a <b>skin library id</b> from Blessing Skin or LittleSkin: <code>/bust/tid:785515</code></li>
+          </ul>
+          <p>Sources are asked in priority order, but the next one starts after a short head start, or at once when the previous says not found. The first source in order that has the player wins, so results match asking one by one, only faster.</p>
+        </section>
+
         <section id="d-3d">
-          <h2>3D viewer</h2>
+          <h2>3D viewer and capes</h2>
           <p>An interactive, draggable viewer you embed with an iframe. It loads only when you ask.</p>
           <pre class="code" data-copy><code>&lt;iframe src="<span data-base></span>/3d/<span data-player></span>?animation=walk" width="320" height="420" loading="lazy"&gt;&lt;/iframe&gt;</code></pre>
           <ul class="plain">
             <li><code>animation</code>: <code>walk</code>, <code>run</code>, <code>idle</code>, <code>wave</code>, <code>fly</code>, <code>crouch</code>, <code>none</code></li>
             <li><code>rotate=false</code> stops the auto-rotation</li>
             <li><code>bg=transparent</code> or <code>bg=RRGGBB</code> sets the background</li>
+            <li>The player's cape is shown when they have one; <code>cape=false</code> hides it</li>
+            <li><code>/cape/{player}</code> returns the raw cape texture (404 without one); <code>/capefront/{player}/{size}</code> returns its outside as an image</li>
           </ul>
           <div class="viewer-card" id="doc-viewer">
             <button type="button" class="btn" id="load-3d">Load 3D preview</button>
+          </div>
+        </section>
+
+        <section id="d-sources">
+          <h2>Sources</h2>
+          <p>Live status from <code>GET /providers</code>. The digit is what you use in <code>priority</code>.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Digit</th><th>Source</th><th>Cape</th><th>UUID</th><th>Answered</th><th>Avg</th></tr></thead>
+              <tbody id="src-rows"><tr><td colspan="6">Loading…</td></tr></tbody>
+            </table>
           </div>
         </section>
 
@@ -113,7 +139,8 @@
             <li>Responses carry <code>Cache-Control</code> and an <code>ETag</code>; a matching <code>If-None-Match</code> gets <code>304</code>.</li>
             <li>120 requests per minute per IP, then <code>429</code> with <code>Retry-After</code>.</li>
             <li>Size must be 8 to 512, else <code>400</code>. When the render queue is full the API returns <code>503</code>.</li>
-            <li><code>GET /health</code> is never rate limited.</li>
+            <li>Results are cached in memory and on disk. If every source is down, an older saved copy is served instead of an error.</li>
+            <li><code>GET /health</code>, <code>/providers</code> and <code>/metrics</code> (Prometheus) are never rate limited.</li>
           </ul>
         </section>
       </article>
@@ -131,13 +158,13 @@
         </div>
         <div class="field">
           <label for="f-user">Player</label>
-          <input id="f-user" name="user" value="MegalodonUwU" maxlength="16" spellcheck="false">
+          <input id="f-user" name="user" value="MegalodonUwU" maxlength="36" spellcheck="false">
         </div>
         <div id="dyn"></div>
         <div class="field">
           <label for="f-priority">Source priority</label>
-          <input id="f-priority" name="priority" placeholder="e.g. 213" inputmode="numeric" pattern="[1-4]*" maxlength="4">
-          <small>1 Mojang · 2 Ely.by · 3 TLauncher · 4 SKMedix</small>
+          <input id="f-priority" name="priority" placeholder="e.g. 213" inputmode="numeric" pattern="[1-9]*" maxlength="9">
+          <small>1 Mojang · 2 Ely.by · 3 TLauncher · 4 SKMedix · 5 Drasl · 6 Blessing Skin · 7 LittleSkin · 8 and 9 extra servers</small>
         </div>
         <label class="check"><input type="checkbox" name="default404"> Return 404 for unknown players</label>
         <button type="button" class="btn ghost" id="reset">Reset</button>

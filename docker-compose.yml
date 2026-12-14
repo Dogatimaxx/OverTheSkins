@@ -5,6 +5,13 @@ services:
       - "${HOST_PORT:-8080}:8080"
     environment:
       PORT: "8080"
-      PROVIDERS: "${PROVIDERS:-mojang,elyby,skmedix,tlauncher}"
+      PROVIDERS: "${PROVIDERS:-mojang,elyby,skmedix,tlauncher,drasl,blessingskin,littleskin}"
+      DRASL_URL: "${DRASL_URL:-}"
+      CACHE_DIR: "/data/cache"
+      EXTRA_BLESSING_SITES: "${EXTRA_BLESSING_SITES:-}"
       RATE_LIMIT_PER_MINUTE: "${RATE_LIMIT_PER_MINUTE:-120}"
     restart: unless-stopped
+    volumes:
+      - skincache:/data
+volumes:
+  skincache:

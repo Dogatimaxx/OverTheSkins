@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/overtheskins/overtheskins/internal/api"
 	"github.com/overtheskins/overtheskins/internal/config"
+	"github.com/overtheskins/overtheskins/internal/diskcache"
 	_ "github.com/overtheskins/overtheskins/internal/provider/all"
 	"github.com/overtheskins/overtheskins/internal/service"
 	_ "github.com/overtheskins/overtheskins/internal/skintype/all"
@@ -18,9 +20,24 @@ import (
 
 func main() {
 	cfg := config.Load()
+	var handler slog.Handler = slog.NewTextHandler(os.Stderr, nil)
+	if cfg.LogJSON {
+		handler = slog.NewJSONHandler(os.Stderr, nil)
+	}
+	slog.SetDefault(slog.New(handler))
+
 	svc, err := service.New(cfg.Providers)
 	if err != nil {
 		log.Fatal(err)
+	}
+	svc.SetStagger(time.Duration(cfg.ProviderStaggerMS) * time.Millisecond)
+	if cfg.CacheDir != "" {
+		if d, err := diskcache.Open(cfg.CacheDir, int64(cfg.CacheMaxMB)<<20); err != nil {
+			slog.Warn("disk cache disabled", "dir", cfg.CacheDir, "err", err)
+		} else {
+			svc.SetDisk(d)
+			slog.Info("disk cache", "dir", cfg.CacheDir, "maxMB", cfg.CacheMaxMB)
+		}
 	}
 	srv := &http.Server{
 		Addr:              cfg.Addr,
@@ -30,7 +47,7 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 	go func() {
-		log.Printf("listening on %s", cfg.Addr)
+		slog.Info("listening", "addr", cfg.Addr)
 		if err := srv.ListenAndServe(); err != http.ErrServerClosed {
 			log.Fatal(err)
 		}

@@ -18,10 +18,11 @@ func init() {
 
 // part crops a region and draws its second layer (hx, hy) over it when that layer fits.
 func part(s *skin.Skin, x, y, w, h, hx, hy int) *image.NRGBA {
-	p := imgutil.Crop(s.Image, x, y, w, h)
+	k := s.K
+	p := imgutil.Crop(s.Image, x*k, y*k, w*k, h*k)
 	b := s.Image.Bounds()
-	if hx+w <= b.Dx() && hy+h <= b.Dy() {
-		imgutil.Over(p, imgutil.Crop(s.Image, hx, hy, w, h), 0, 0)
+	if (hx+w)*k <= b.Dx() && (hy+h)*k <= b.Dy() {
+		imgutil.Over(p, imgutil.Crop(s.Image, hx*k, hy*k, w*k, h*k), 0, 0)
 	}
 	return p
 }
@@ -80,8 +81,10 @@ func (body) Prepare(p skintype.Params) (skintype.RenderFunc, error) {
 }
 
 func buildBody(s *skin.Skin, size int, front, slim bool, o skintype.Layers) *image.NRGBA {
-	is64 := s.Image.Bounds().Dy() == 64
-	c := imgutil.New(16, 32)
+	is64 := !s.Legacy()
+	k := s.K
+	c := imgutil.New(16*k, 32*k)
+	put := func(dst *image.NRGBA, src image.Image, x, y int) { imgutil.Over(dst, src, x*k, y*k) }
 	aw := 4
 	if slim {
 		aw = 3
@@ -93,8 +96,8 @@ func buildBody(s *skin.Skin, size int, front, slim bool, o skintype.Layers) *ima
 		return b
 	}
 
-	imgutil.Over(c, part(s, pick(8, 24), 8, 8, 8, on(o.Hat, hatX(s, pick(40, 56))), 8), 4, 0)
-	imgutil.Over(c, part(s, pick(20, 32), 20, 8, 12, on(o.Jacket, pick(20, 32)), 36), 4, 8)
+	put(c, part(s, pick(8, 24), 8, 8, 8, on(o.Hat, hatX(s, pick(40, 56))), 8), 4, 0)
+	put(c, part(s, pick(20, 32), 20, 8, 12, on(o.Jacket, pick(20, 32)), 36), 4, 8)
 
 	armOff := 0
 	if slim {
@@ -108,8 +111,8 @@ func buildBody(s *skin.Skin, size int, front, slim bool, o skintype.Layers) *ima
 		} else {
 			left = imgutil.FlipH(right)
 		}
-		imgutil.Over(c, right, armOff, 8)
-		imgutil.Over(c, left, 12, 8)
+		put(c, right, armOff, 8)
+		put(c, left, 12, 8)
 	} else {
 		rx, rhx := 52, 52
 		lx, lhx := 44, 60
@@ -123,8 +126,8 @@ func buildBody(s *skin.Skin, size int, front, slim bool, o skintype.Layers) *ima
 		} else {
 			leftBack = imgutil.FlipH(rightBack)
 		}
-		imgutil.Over(c, leftBack, armOff, 8)
-		imgutil.Over(c, rightBack, 12, 8)
+		put(c, leftBack, armOff, 8)
+		put(c, rightBack, 12, 8)
 	}
 
 	if front {
@@ -135,8 +138,8 @@ func buildBody(s *skin.Skin, size int, front, slim bool, o skintype.Layers) *ima
 		} else {
 			ll = imgutil.FlipH(rl)
 		}
-		imgutil.Over(c, rl, 4, 20)
-		imgutil.Over(c, ll, 8, 20)
+		put(c, rl, 4, 20)
+		put(c, ll, 8, 20)
 	} else {
 		rl := part(s, 12, 20, 4, 12, on(o.RightPants, 12), 36)
 		var ll *image.NRGBA
@@ -145,8 +148,8 @@ func buildBody(s *skin.Skin, size int, front, slim bool, o skintype.Layers) *ima
 		} else {
 			ll = imgutil.FlipH(rl)
 		}
-		imgutil.Over(c, ll, 4, 20)
-		imgutil.Over(c, rl, 8, 20)
+		put(c, ll, 4, 20)
+		put(c, rl, 8, 20)
 	}
 	return imgutil.Nearest(c, size/2, size)
 }
@@ -195,10 +198,11 @@ func (pfp) Prepare(p skintype.Params) (skintype.RenderFunc, error) {
 	}
 	return func(s *skin.Skin, _ bool, size int) *image.NRGBA {
 		const dim = 20
-		c := imgutil.New(dim, dim)
+		k := s.K
+		c := imgutil.New(dim*k, dim*k)
 		legacy := s.Legacy()
 		blit := func(sx, sy, w, h, dx, dy int) {
-			imgutil.Over(c, imgutil.Crop(s.Image, sx, sy, w, h), dx, dy)
+			imgutil.Over(c, imgutil.Crop(s.Image, sx*k, sy*k, w*k, h*k), dx*k, dy*k)
 		}
 		hat := !s.HatFullyOpaque() && o.Hat
 		over := !legacy
@@ -262,13 +266,14 @@ func (pfp) Prepare(p skintype.Params) (skintype.RenderFunc, error) {
 			}
 		}
 
-		for y := 0; y < dim; y++ {
-			for x := 0; x < dim; x++ {
+		for y := 0; y < dim*k; y++ {
+			for x := 0; x < dim*k; x++ {
 				p := c.NRGBAAt(x, y)
 				if p.A == 0 {
 					continue
 				}
-				k := 1 - float64(x+y)*60.0/float64(2*(dim-1))/255
+				// Position in vanilla pixels, so the diagonal shading looks the same at any resolution.
+				k := 1 - (float64(x)+float64(y))/float64(k)*60.0/float64(2*(dim-1))/255
 				p.R, p.G, p.B = uint8(float64(p.R)*k), uint8(float64(p.G)*k), uint8(float64(p.B)*k)
 				c.SetNRGBA(x, y, p)
 			}
