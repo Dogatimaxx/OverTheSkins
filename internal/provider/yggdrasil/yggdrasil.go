@@ -48,6 +48,14 @@ func (c *Client) Fetch(ctx context.Context, player string) (*skin.Skin, error) {
 	if err != nil {
 		return nil, err
 	}
+	return c.FetchUUID(ctx, id)
+}
+
+// FetchUUID reads the session profile of a UUID (32 hex digits).
+func (c *Client) FetchUUID(ctx context.Context, id string) (*skin.Skin, error) {
+	if c == nil {
+		return nil, skin.ErrNotFound
+	}
 	b, err := c.api.GetBytes(ctx, c.apiRoot+"/sessionserver/session/minecraft/profile/"+url.PathEscape(id), 1<<16)
 	if err != nil {
 		return nil, err

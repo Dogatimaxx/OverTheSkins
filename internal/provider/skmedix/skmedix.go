@@ -41,7 +41,12 @@ func offlineUUID(name string) string {
 }
 
 func (s *SKMedix) Fetch(ctx context.Context, player string) (*skin.Skin, error) {
-	b, err := s.api.GetBytes(ctx, profileURL+offlineUUID(player)+".json", 1<<16)
+	return s.FetchUUID(ctx, offlineUUID(player))
+}
+
+// FetchUUID reads a SKMedix profile by UUID (32 hex digits).
+func (s *SKMedix) FetchUUID(ctx context.Context, id string) (*skin.Skin, error) {
+	b, err := s.api.GetBytes(ctx, profileURL+id+".json", 1<<16)
 	if err != nil {
 		return nil, err
 	}

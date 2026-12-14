@@ -106,6 +106,9 @@ func (s *Service) Lookup(ctx context.Context, player, priority string) Result {
 	if !ok {
 		order = s.order
 	}
+	if id, isUUID := provider.ParseUUID(player); isUUID {
+		player = id // dashed and plain forms share one cache entry
+	}
 	var ids strings.Builder
 	for _, p := range order {
 		fmt.Fprint(&ids, p.ID())
@@ -156,8 +159,19 @@ func (s *Service) run(key string, c *call, player string, order []provider.Provi
 
 func query(ctx context.Context, player string, order []provider.Provider) (Result, bool) {
 	unavailable := false
+	id, isUUID := provider.ParseUUID(player)
 	for _, p := range order {
-		sk, err := p.Fetch(ctx, player)
+		var sk *skin.Skin
+		var err error
+		if isUUID {
+			up, ok := p.(provider.UUIDProvider)
+			if !ok {
+				continue
+			}
+			sk, err = up.FetchUUID(ctx, id)
+		} else {
+			sk, err = p.Fetch(ctx, player)
+		}
 		if err == nil && sk != nil {
 			sk.Source = p.Name()
 			return Result{Found, sk}, unavailable

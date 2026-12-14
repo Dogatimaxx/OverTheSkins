@@ -50,7 +50,12 @@ func (m *Mojang) Fetch(ctx context.Context, player string) (*skin.Skin, error) {
 		return nil, skin.ErrNotFound
 	}
 
-	b, err = m.api.GetBytes(ctx, profileURL+url.PathEscape(prof.ID), 1<<16)
+	return m.FetchUUID(ctx, prof.ID)
+}
+
+// FetchUUID reads the session profile of a UUID (32 hex digits).
+func (m *Mojang) FetchUUID(ctx context.Context, id string) (*skin.Skin, error) {
+	b, err := m.api.GetBytes(ctx, profileURL+url.PathEscape(id), 1<<16)
 	if err != nil {
 		return nil, err
 	}

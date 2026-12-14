@@ -18,6 +18,10 @@ type LittleSkin struct{ c *yggdrasil.Client }
 func (*LittleSkin) Name() string { return "littleskin" }
 func (*LittleSkin) ID() int      { return 7 }
 
+func (p *LittleSkin) FetchUUID(ctx context.Context, id string) (*skin.Skin, error) {
+	return p.c.FetchUUID(ctx, id)
+}
+
 func (p *LittleSkin) Fetch(ctx context.Context, player string) (*skin.Skin, error) {
 	return p.c.Fetch(ctx, player)
 }

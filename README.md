@@ -15,7 +15,7 @@ go run ./cmd/overtheskins
 Image types: `avatar`, `bust`, `body`, `pfp`, `3dpfp`, `isohead`, `isobust`, `isobody`, `mini`, `drops`.
 
 ```
-GET /{type}/{username}[/{size}][.png]     size 8-512 (or ?size=)
+GET /{type}/{username|uuid}[/{size}][.png]  size 8-512 (or ?size=); a UUID works with or without dashes
 GET /{username}/{size}                    shorthand for avatar
 GET /3d/{username}                        interactive 3D viewer (?animation=walk|run|idle|wave|fly|crouch|none, rotate=false, bg=transparent|RRGGBB)
 GET /skin/{username}                      raw texture, X-Skin-Model: slim|classic
@@ -36,6 +36,8 @@ Query parameters:
 - `default=404`: 404 for unknown players instead of the bundled Steve skin.
 
 HD skins (128x128, 256x256, ... up to 512x512, as served by LittleSkin and Blessing Skin) are rendered at full detail by avatar, bust, body and the 3D/iso types; pfp, mini and drops are pixel-art styles and sample them down to 64x64. `skin` and `download` return the original texture.
+
+UUID lookups are answered by Mojang, SKMedix, Drasl, Blessing Skin and LittleSkin; Ely.by and TLauncher only know names and are skipped. Offline-mode UUIDs resolve only on SKMedix.
 
 Responses carry `Cache-Control` and `ETag` (304 on match). Limits: 120 requests/min per IP (429), render queue overflow returns 503.
 

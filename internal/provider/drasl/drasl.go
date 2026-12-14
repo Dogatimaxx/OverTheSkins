@@ -20,6 +20,10 @@ type Drasl struct{ c *yggdrasil.Client }
 func (*Drasl) Name() string { return "drasl" }
 func (*Drasl) ID() int      { return 5 }
 
+func (p *Drasl) FetchUUID(ctx context.Context, id string) (*skin.Skin, error) {
+	return p.c.FetchUUID(ctx, id)
+}
+
 func (p *Drasl) Fetch(ctx context.Context, player string) (*skin.Skin, error) {
 	return p.c.Fetch(ctx, player)
 }

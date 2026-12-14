@@ -152,7 +152,7 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request, t any, player, sizeSeg string) {
-	if utf8.RuneCountInString(player) > 32 || !usernameRe.MatchString(player) {
+	if utf8.RuneCountInString(player) > 36 || !usernameRe.MatchString(player) {
 		http.Error(w, "Invalid username.", http.StatusBadRequest)
 		return
 	}

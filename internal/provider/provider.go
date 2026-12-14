@@ -7,6 +7,7 @@ package provider
 import (
 	"context"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/overtheskins/overtheskins/internal/skin"
@@ -21,6 +22,33 @@ type Provider interface {
 	// Fetch returns skin.ErrNotFound when the player is unknown to the source and
 	// skin.ErrUnavailable (wrapped is fine) when the source is down or rate limited.
 	Fetch(ctx context.Context, player string) (*skin.Skin, error)
+}
+
+// UUIDProvider is implemented by sources that can look a skin up by profile UUID
+// (32 lowercase hex digits, no dashes). Others are skipped for UUID requests.
+type UUIDProvider interface {
+	Provider
+	FetchUUID(ctx context.Context, id string) (*skin.Skin, error)
+}
+
+// ParseUUID accepts a UUID with or without dashes and returns 32 lowercase hex digits.
+func ParseUUID(s string) (string, bool) {
+	if len(s) == 36 {
+		if s[8] != '-' || s[13] != '-' || s[18] != '-' || s[23] != '-' {
+			return "", false
+		}
+		s = s[:8] + s[9:13] + s[14:18] + s[19:23] + s[24:]
+	}
+	if len(s) != 32 {
+		return "", false
+	}
+	s = strings.ToLower(s)
+	for _, c := range s {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return "", false
+		}
+	}
+	return s, true
 }
 
 var (
