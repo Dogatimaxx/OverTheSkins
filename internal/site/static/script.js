@@ -1,7 +1,9 @@
 "use strict";
 /* OverTheSkins docs + playground. Vanilla JS, no dependencies. */
 (() => {
-  const PLAYER = "MegalodonUwU";
+  const PLAYER = "MegalodonUwU"; // default preview player
+  const NAME_RE = /^[A-Za-z0-9_]{1,16}$/;
+  let player = PLAYER;
   const DEFAULT_BASE = ""; // "" = same origin as this page. Override with ?api=https://host or the header field.
 
   /* ---------- API description (single source of truth for docs and playground) ---------- */
@@ -20,7 +22,7 @@
   const IMG = TYPES.map(t => t.id);
   const ISO = ["3dpfp", "isohead", "isobust", "isobody"];
   const BODYLIKE = ["body", "mini", "drops"];
-  const LAYERED = ["mini", "drops"];
+  const LAYERED = [...ISO, "mini", "drops"];
   const LAYERS = ["hat", "jacket", "sleeves", "pants", "lsleeve", "rsleeve", "lpants", "rpants"];
 
   const PARAMS = [
@@ -28,7 +30,7 @@
     { name: "scale", kind: "range", min: 0.1, max: 4, step: 0.1, def: 1, types: IMG, vals: "0.1 to 4", doc: "Zoom the figure inside the image." },
     { name: "x", kind: "num", min: -2048, max: 2048, types: IMG, vals: "-2048 to 2048", doc: "Move the figure horizontally, in pixels." },
     { name: "y", kind: "num", min: -2048, max: 2048, types: IMG, vals: "-2048 to 2048", doc: "Move the figure vertically, in pixels." },
-    { name: "model", kind: "sel", opts: ["slim", "classic"], types: ["bust", "body", "mini", "drops"], vals: "slim, classic", doc: "Override the detected arm model." },
+    { name: "model", kind: "sel", opts: ["slim", "classic"], types: IMG.filter(t => t !== "avatar" && t !== "pfp"), vals: "slim, classic", doc: "Override the detected arm model." },
     { name: "view", kind: "sel", opts: ["front", "back"], types: BODYLIKE, vals: "front, back", doc: "Which side to show." },
     { name: "mirror", kind: "sel", opts: ["left", "right"], types: BODYLIKE, vals: "left, right", doc: "Mirror the figure." },
     { name: "yaw", kind: "num", min: -360, max: 360, types: ISO, vals: "-360 to 360", doc: "Camera rotation around the figure." },
@@ -105,8 +107,9 @@
     }
     if (focus) tab.focus({ preventScroll: true });
     if (!(tab.id === 'tab-docs' && location.hash.startsWith('#d-'))) scrollTo(0, 0);
+    if (hash && !(tab.id === "tab-play" && location.hash.startsWith("#playground"))) history.replaceState(null, "", tab.id === "tab-play" ? "#playground" : "#docs");
     if (tab.id === "tab-play") initPlayground();
-    if (hash) history.replaceState(null, "", tab.id === "tab-play" ? "#playground" : "#docs");
+    document.title = (tab.id === "tab-play" ? "Playground" : "Documentation") + " · OverTheSkins API";
   }
   tabs.forEach(t => t.addEventListener("click", () => selectTab(t)));
   $(".tabs").addEventListener("keydown", e => {
@@ -119,8 +122,10 @@
   });
   function routeFromHash() {
     const hash = location.hash;
-    if (hash === "#playground") selectTab($("#tab-play"), { hash: false });
-    else {
+    if (hash.startsWith("#playground")) {
+      if (playReady && loadFromHash()) syncAll();
+      selectTab($("#tab-play"), { hash: false });
+    } else {
       selectTab($("#tab-docs"), { hash: false });
       if (hash.length > 1) $(CSS.escape ? "#" + CSS.escape(hash.slice(1)) : hash)?.scrollIntoView();
     }
@@ -141,12 +146,12 @@
     box.classList.add("wait");
     img.onload = () => { box.classList.remove("wait", "err"); img.classList.add("ok"); };
     img.onerror = () => { box.classList.remove("wait"); box.classList.add("err"); };
-    img.src = img.dataset.path ? apiBase() + img.dataset.path : "";
+    img.alt = img.dataset.alt.replace("{p}", player);
+    img.src = buildUrl(img.dataset.type, player, JSON.parse(img.dataset.q), apiBase());
   }
   function thumb(type, query, alt) {
-    const path = buildUrl(type, PLAYER, query, "");
     const box = h("div", { class: "thumb" });
-    box.append(h("img", { alt, width: 200, height: 200, decoding: "async", "data-path": path }));
+    box.append(h("img", { alt: alt.replace("{p}", player), width: 200, height: 200, decoding: "async", "data-type": type, "data-q": JSON.stringify(query), "data-alt": alt }));
     lazy.observe(box);
     return box;
   }
@@ -165,7 +170,7 @@
     for (const t of TYPES) {
       const q = { size: 200 };
       grid.append(h("div", { class: "card" },
-        thumb(t.id, q, `${t.name} preview of ${PLAYER}`),
+        thumb(t.id, q, `${t.name} preview of {p}`),
         h("div", { class: "meta" },
           h("b", { text: t.name }),
           h("p", { text: `${t.desc} Default size ${t.size}.` }),
@@ -185,19 +190,38 @@
     for (const e of EXAMPLES) {
       const q = { size: 200, ...e.q };
       eg.append(h("div", { class: "card" },
-        thumb(e.type, q, `${e.title} example`),
+        thumb(e.type, q, `${e.title} example for {p}`),
         h("div", { class: "meta" },
           h("b", { text: e.title }),
-          h("code", { text: buildUrl(e.type, PLAYER, e.q, "") }),
+          h("code", { class: "ex-url", "data-type": e.type, "data-q": JSON.stringify(e.q), text: buildUrl(e.type, player, e.q, "") }),
           openBtn(e.type, e.q))));
     }
 
-    $$("[data-base]").forEach(s => s.textContent = shownBase());
-    $$("pre[data-copy]").forEach(pre => pre.addEventListener("click", () => copy(pre.textContent, pre)));
+    fillSnippets();
+    $$("pre[data-copy]").forEach(pre => {
+      const b = h("button", { type: "button", class: "copy", text: "Copy", "aria-label": "Copy code" });
+      b.addEventListener("click", () => copy(pre.querySelector("code").textContent, b));
+      pre.append(b);
+    });
+
+    const docUser = $("#doc-user");
+    const applyPlayer = debounce(() => {
+      const v = docUser.value.trim();
+      docUser.setAttribute("aria-invalid", !NAME_RE.test(v));
+      if (!NAME_RE.test(v) || v === player) return;
+      player = v;
+      fillSnippets();
+      $$(".ex-url").forEach(c => c.textContent = buildUrl(c.dataset.type, player, JSON.parse(c.dataset.q), ""));
+      resetThumbs();
+      const vf = $("#doc-viewer iframe");
+      if (vf) vf.src = `${apiBase()}/3d/${encodeURIComponent(player)}?animation=walk`;
+      if (playReady) { state.user = player; syncAll(); }
+    }, 400);
+    docUser.addEventListener("input", applyPlayer);
 
     $("#load-3d").addEventListener("click", () => {
       const box = $("#doc-viewer");
-      box.replaceChildren(h("iframe", { title: `3D viewer for ${PLAYER}`, src: `${apiBase()}/3d/${PLAYER}?animation=walk` }));
+      box.replaceChildren(h("iframe", { title: `3D viewer for ${player}`, src: `${apiBase()}/3d/${encodeURIComponent(player)}?animation=walk` }));
     });
 
     // highlight the current section in the table of contents
@@ -209,6 +233,10 @@
       }
     }, { rootMargin: "-20% 0px -70% 0px" });
     links.forEach((_, id) => { const s = document.getElementById(id); if (s) spy.observe(s); });
+  }
+  function fillSnippets() {
+    $$("[data-base]").forEach(s => s.textContent = shownBase());
+    $$("[data-player]").forEach(s => s.textContent = player);
   }
   function openBtn(type, q) {
     const b = h("button", { type: "button", class: "btn small", text: "Open in playground" });
@@ -222,11 +250,11 @@
 
   async function copy(text, flashEl) {
     try { await navigator.clipboard.writeText(text.trim()); } catch {
-      const ta = h("textarea", { style: "position:fixed;opacity:0" }); ta.value = text.trim();
+      const ta = h("textarea"); ta.style.cssText = "position:fixed;opacity:0"; ta.value = text.trim();
       document.body.append(ta); ta.select(); document.execCommand("copy"); ta.remove();
     }
     const btn = flashEl.tagName === "BUTTON" ? flashEl : null;
-    if (btn) { const o = btn.textContent; btn.textContent = "Copied"; setTimeout(() => btn.textContent = o, 1200); }
+    if (btn) { const o = btn.textContent; btn.textContent = "Copied"; btn.setAttribute("aria-live", "polite"); setTimeout(() => btn.textContent = o, 1200); }
   }
 
   /* ---------- playground ---------- */
@@ -313,13 +341,13 @@
 
   function snippets() {
     const q = queryFor();
-    const url = buildUrl(state.type, state.user || PLAYER, q, shownBase());
+    const url = buildUrl(state.type, state.user || player, q, shownBase());
     const is3d = state.type === "3d";
     return {
       url,
-      html: is3d ? `<iframe src="${url}" width="320" height="420" loading="lazy"></iframe>` : `<img src="${url}" alt="${state.user || PLAYER}">`,
+      html: is3d ? `<iframe src="${url}" width="320" height="420" loading="lazy"></iframe>` : `<img src="${url}" alt="${state.user || player}">`,
       curl: `curl -o ${state.type}.png "${url}"`.replace(/\.png/, is3d ? ".html" : ".png"),
-      fetchUrl: buildUrl(state.type, state.user || PLAYER, q, apiBase()),
+      fetchUrl: buildUrl(state.type, state.user || player, q, apiBase()),
     };
   }
 
@@ -329,7 +357,7 @@
     const { fetchUrl } = snippets();
     const t0 = performance.now();
     const setStatus = (msg, err) => { status.textContent = msg; status.classList.toggle("err", !!err); };
-    if (!/^[A-Za-z0-9_]{1,16}$/.test(state.user)) { setStatus("Player names are 1 to 16 letters, digits or underscores.", true); return; }
+    if (!NAME_RE.test(state.user)) { setStatus("Player names are 1 to 16 letters, digits or underscores.", true); return; }
 
     if (state.type === "3d") {
       out.hidden = true; out3d.hidden = false;
@@ -368,19 +396,40 @@
     $("#o-url code").textContent = s.url;
     $("#o-html code").textContent = s.html;
     $("#o-curl code").textContent = s.curl;
+    const sp = new URLSearchParams({ t: state.type, u: state.user, ...queryFor() });
+    if (!$("#panel-play").hidden) history.replaceState(null, "", "#playground?" + sp);
+    $("#o-share code").textContent = location.origin + location.pathname + "#playground?" + sp;
     refresh();
+  }
+
+  function loadFromHash() {
+    const m = location.hash.match(/^#playground\?(.*)$/);
+    if (!m) return false;
+    const sp = new URLSearchParams(m[1]);
+    const t = sp.get("t");
+    if (t && (t === "3d" || IMG.includes(t))) state.type = t;
+    if (NAME_RE.test(sp.get("u") || "")) state.user = sp.get("u");
+    state.p = {};
+    for (const p of paramsFor(state.type)) {
+      if (p.kind === "layers") { for (const l of LAYERS) if (sp.get(l) === "0") state.p[l] = "0"; }
+      else if (sp.has(p.name)) state.p[p.name] = sp.get(p.name);
+    }
+    state.priority = (sp.get("priority") || "").replace(/[^1-4]/g, "").slice(0, 4);
+    state.default404 = sp.get("default") === "404";
+    return true;
   }
 
   function initPlayground() {
     if (playReady) { update(); return; }
     playReady = true;
+    if (!loadFromHash()) state.user = player;
     typeSel.append(...TYPES.map(t => h("option", { value: t.id, text: `${t.name} (${t.id})` })), h("option", { value: "3d", text: "3D viewer (3d)" }));
     typeSel.addEventListener("change", () => { state.type = typeSel.value; state.p = {}; renderControls(); update(); });
     userIn.addEventListener("input", () => { state.user = userIn.value.trim(); update(); });
     prioIn.addEventListener("input", () => { prioIn.value = prioIn.value.replace(/[^1-4]/g, ""); state.priority = prioIn.value; update(); });
     form.elements.default404.addEventListener("change", e => { state.default404 = e.target.checked; update(); });
     $("#reset").addEventListener("click", () => {
-      Object.assign(state, { type: "bust", user: PLAYER, priority: "", default404: false, p: {} });
+      Object.assign(state, { type: "bust", user: player, priority: "", default404: false, p: {} });
       syncAll();
     });
     form.addEventListener("submit", e => e.preventDefault());

@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OverTheSkins API · Docs &amp; Playground</title>
 <meta name="description" content="Documentation and live playground for the OverTheSkins Minecraft skin rendering API.">
+<meta name="theme-color" content="#0d6b4f">
+<meta property="og:type" content="website">
+<meta property="og:title" content="OverTheSkins API · Docs & Playground">
+<meta property="og:description" content="Render any Minecraft skin with a URL. Live previews and an interactive playground.">
+<meta property="og:image" content="{{ORIGIN}}/bust/MegalodonUwU?size=512">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
 <script src="script.js" defer></script>
 </head>
@@ -31,6 +38,7 @@
   </div>
 </header>
 
+<noscript><p class="noscript">This page needs JavaScript. The API itself works without it: try <a href="/bust/MegalodonUwU">/bust/MegalodonUwU</a>.</p></noscript>
 <main id="main">
   <!-- ============ DOCUMENTATION ============ -->
   <section id="panel-docs" role="tabpanel" aria-labelledby="tab-docs" tabindex="0">
@@ -48,8 +56,12 @@
       <article class="prose">
         <section id="d-overview">
           <h1>Render any Minecraft skin with a URL</h1>
-          <p class="lead">OverTheSkins turns a player name into an image. Put the URL in an <code>&lt;img&gt;</code> tag; no keys, no SDK. Every preview on this site shows the player <b>MegalodonUwU</b> and is loaded live from the API as you scroll.</p>
-          <pre class="code" data-copy><code>&lt;img src="<span data-base></span>/bust/MegalodonUwU?size=128" alt="MegalodonUwU"&gt;</code></pre>
+          <p class="lead">OverTheSkins turns a player name into an image. Put the URL in an <code>&lt;img&gt;</code> tag; no keys, no SDK. Previews load live from the API as you scroll and show <b>MegalodonUwU</b> by default; type any player below.</p>
+          <div class="player-row">
+            <label for="doc-user">Preview player</label>
+            <input id="doc-user" value="MegalodonUwU" maxlength="16" spellcheck="false" autocomplete="off">
+          </div>
+          <pre class="code" data-copy><code>&lt;img src="<span data-base></span>/bust/<span data-player></span>?size=128" alt="<span data-player></span>"&gt;</code></pre>
           <p>Skins are looked up across several sources (Mojang, Ely.by, TLauncher, SKMedix). Unknown players return the bundled Steve skin unless you pass <code>default=404</code>.</p>
         </section>
 
@@ -84,7 +96,7 @@
         <section id="d-3d">
           <h2>3D viewer</h2>
           <p>An interactive, draggable viewer you embed with an iframe. It loads only when you ask.</p>
-          <pre class="code" data-copy><code>&lt;iframe src="<span data-base></span>/3d/MegalodonUwU?animation=walk" width="320" height="420" loading="lazy"&gt;&lt;/iframe&gt;</code></pre>
+          <pre class="code" data-copy><code>&lt;iframe src="<span data-base></span>/3d/<span data-player></span>?animation=walk" width="320" height="420" loading="lazy"&gt;&lt;/iframe&gt;</code></pre>
           <ul class="plain">
             <li><code>animation</code>: <code>walk</code>, <code>run</code>, <code>idle</code>, <code>wave</code>, <code>fly</code>, <code>crouch</code>, <code>none</code></li>
             <li><code>rotate=false</code> stops the auto-rotation</li>
@@ -141,6 +153,11 @@
         </div>
 
         <div class="outputs">
+          <div class="out-row">
+            <h3>Share this setup</h3>
+            <pre class="code" id="o-share"><code></code></pre>
+            <button type="button" class="btn small" data-copy-target="o-share">Copy</button>
+          </div>
           <div class="out-row">
             <h3>URL</h3>
             <pre class="code" id="o-url"><code></code></pre>

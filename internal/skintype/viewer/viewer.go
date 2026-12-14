@@ -39,7 +39,7 @@ const html = `<!DOCTYPE html>
 <body>
 <canvas id="viewer" aria-label="3D skin viewer. Drag to rotate, scroll to zoom."></canvas>
 <div id="status" role="status">Loading skin…</div>
-<script src="https://cdn.jsdelivr.net/npm/skinview3d@3.4.2/bundles/skinview3d.bundle.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/skinview3d@3.4.2/bundles/skinview3d.bundle.js" integrity="sha384-IpD3xE/jsAa6T7+6PYhg/3FZ+8dAqrFryxJsRs3pCgIYC9b7rUZZbvSMOI1aoQkb" crossorigin="anonymous"></script>
 <script>
 (async () => {
   const status = document.getElementById("status");
